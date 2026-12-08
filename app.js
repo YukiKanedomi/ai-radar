@@ -175,7 +175,7 @@ function render() {
   if (state.view === "today") {
     const issue = currentIssue();
     setHeadSub(`No.${issue.no} — ${esc(issue.date)}<br><b>深掘り${issue.deep.length} · 短信${issue.log.length} · 映像${(issue.videos || []).length}</b>`);
-    m.innerHTML = (stale ? `<div class="tile t-notice">最新号は${mdW(issue.date)}です。以降は休刊中です。</div>` : "") + issueMosaic(issue);
+    m.innerHTML = (stale ? `<div class="tile t-notice">最新号は${mdW(issue.date)}です。以降は休刊中です。</div>` : "") + todayView(issue);
   } else if (state.view === "issue") {
     const issue = issueByDate(state.date) || currentIssue();
     setHeadSub(`No.${issue.no} — ${esc(issue.date)}`);
@@ -207,6 +207,7 @@ function render() {
   } else {
     m.innerHTML = reviewView();
   }
+  watchLead(state.view === "today" ? leadOf(currentIssue()) : null);
   syncSheet();
 }
 function setHeadSub(html) { $("#head-sub").innerHTML = html; }
@@ -221,6 +222,77 @@ function nameIds(text, issue) {
   const ids = new Set([...issue.deep, ...issue.log, ...(issue.videos || [])].map((x) => x.id));
   return esc(text).replace(/(?:(?:深掘り|短信|映像)の)?(?<![A-Za-z0-9.])([dlv])([1-9])(?![A-Za-z0-9.])/g,
     (m, k, n) => (ids.has(k + n) ? ID_NAME[k] + n : m));
+}
+
+/* ══ 今日画面（2026-12-08・本人「おすすめで」）: 「号を届ける」から「1本を読ませる」へ。
+   読んだ記録を本人と見て、開いたらもう今日の1本の本文が始まっている形にした。
+   読み終えた先に、過去2週間の読み残しから次の1本を出す。きょうのほかの記事は静かな行で並べる。
+   依拠した実例: The Atlantic の記事の頭（題→添え書き→絵）／Substack・Readwise の読み残しの棚／Reeder の静かな行。見本は research/2026-12-reading ══ */
+// 短い題と添え書き。新しい号は head・dek を持つ。無い号は、一文で書かれた titleJa を最初の「。」で分ける
+const splitTitle = (t) => { const k = t.indexOf("。"); return k > 0 && k < t.length - 1 ? [t.slice(0, k), t.slice(k + 1)] : [t.replace(/。$/, ""), ""]; };
+const headOf = (x) => x.head || splitTitle(x.titleJa || x.title || "")[0];
+const dekOf = (x) => x.head ? (x.dek || "") : splitTitle(x.titleJa || x.title || "")[1];
+const minsOf = (x) => Math.max(1, Math.round(((x.summary || x.note || "").length + (x.why || "").length) / 500));
+// 今日の1本: 号の lead（記事の id）。無ければ深掘りの1本目
+const leadOf = (issue) => findItem(issue.date, issue.lead || "") || (issue.deep[0] ? findItem(issue.date, issue.deep[0].id) : null);
+const thumbOf = (issue, x) => x.videoId ? `<img src="https://i.ytimg.com/vi/${esc(x.videoId)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">`
+  : x.art ? artFor(issue, x) : motifOf(x.genre);
+
+// 読み残しの棚: 過去14号の、まだ開いていない記事。この端末で末尾まで読んだ記事の種類に近い順（記録が無ければ新しい深掘りから）
+function shelfItems(issue, n = 4) {
+  const aff = {};
+  for (const [key, r] of Object.entries(READ)) {
+    if (!r.e) continue;
+    const f = findItem(...key.split("/"));
+    if (f) aff[f.item.genre] = (aff[f.item.genre] || 0) + 1;
+  }
+  const pool = DATA.issues.filter((i) => i.date < issue.date).slice(0, 14).flatMap((i, age) => [
+    ...i.deep.map((x) => ({ i, x, w: 2 })), ...i.log.map((x) => ({ i, x, w: 1 })), ...(i.videos || []).map((x) => ({ i, x, w: 0.5 })),
+  ].filter((o) => !readOf(i.date, o.x.id).o).map((o) => ({ ...o, score: (aff[o.x.genre] || 0) * 2 + o.w - age * 0.15 })));
+  pool.sort((a, b) => b.score - a.score);
+  const out = [], per = {};
+  for (const o of pool) { // 同じ種類は2本まで
+    if ((per[o.x.genre] = (per[o.x.genre] || 0) + 1) > 2) continue;
+    out.push(o); if (out.length === n) break;
+  }
+  return out;
+}
+
+function todayView(issue) {
+  const lead = leadOf(issue);
+  if (!lead) return issueMosaic(issue);
+  const { item } = lead, color = "c0", dek = dekOf(item), r = readOf(issue.date, item.id); // 色は号の1色目に固定（題の上の小さな字が読める濃さ）
+  let h = `<article class="lead ${color}">
+    <div class="kick">今日の1本 · ${esc(item.genre)}</div>
+    <h2 class="lhead">${esc(headOf(item))}</h2>
+    ${dek ? `<p class="ldek">${esc(dek)}</p>` : ""}
+    <div class="lby">${esc(item.source || item.channel || "")}の${lead.type === "video" ? "動画" : "記事"}から · 約${minsOf(item)}分${r.e ? " · 読んだ" : ""}</div>
+    <div class="sheet-body lead-body"><div class="bwrap ${color}">${articleBody({ ...lead, color })}</div></div>
+  </article>`;
+  const row = (i, x, kind, n, extra = "") => `<button class="tile t-row${readCls(i.date, x.id)}" data-item="${esc(x.id)}" onclick="openItem('${esc(i.date)}','${esc(x.id)}',this)">
+      <span class="body"><span class="tag">${kind} · ${esc(x.genre)}${extra}</span><h3>${esc(headOf(x))}</h3></span>
+      <span class="th ${DEEP_C[n % 3]}">${thumbOf(i, x)}</span></button>`;
+  const shelf = shelfItems(issue);
+  if (shelf.length) {
+    h += `<div class="tile t-sec"><span class="s">読み残しから、次の1本</span><span class="r"></span></div>`;
+    shelf.forEach((o, n) => {
+      h += `<button class="tile t-next ${DEEP_C[n % 3]}" onclick="openItem('${esc(o.i.date)}','${esc(o.x.id)}',this)">
+        <span class="th">${thumbOf(o.i, o.x)}</span>
+        <span class="body"><span class="tag">${mdW(o.i.date)} · 約${minsOf(o.x)}分</span><h3>${esc(headOf(o.x))}</h3></span></button>`;
+    });
+  }
+  const rest = [...issue.deep.filter((x) => x !== item).map((x) => [x, "深掘り"]), ...issue.log.filter((x) => x !== item).map((x) => [x, "短信"]),
+    ...(issue.videos || []).filter((x) => x !== item).map((x) => [x, "映像"])];
+  if (rest.length) {
+    h += `<div class="tile t-sec"><span class="s">きょうのほか</span><span class="r"></span><span class="n">${rest.length}本</span></div><div class="rows">`;
+    rest.forEach(([x, kind], n) => { h += row(issue, x, kind, n, ` · 約${minsOf(x)}分`); });
+    h += `</div>`;
+  }
+  const after = issue.afterword || issue.outro;
+  if (after) h += `<div class="tile t-after"><span class="tag">後記</span><p>${nameIds(after, issue)}</p></div>`;
+  if (issue.intro) h += `<details class="tile t-memo"><summary>この号の受信メモ</summary><p>${nameIds(issue.intro, issue)}</p></details>`;
+  h += commentBox(issue.date, "", "この号へのひとこと") || `<div class="tile t-strip"><span class="s">感想はチャットで伝えると選定眼が育つ</span></div>`;
+  return h;
 }
 
 /* ── 号の盤面（2026-11-14: 1列・絵つき・題は切らない・冒頭の見出しなし） ── */
@@ -444,12 +516,10 @@ let openedKey = null;       // "date/id"
 let originEl = null;        // 開いた時の起点タイル
 let returnFocusEl = null;
 
-function sheetHtml(found) {
+// 記事の中身（絵・本文・編集部の読み・うちでやるなら・元記事・ひとこと）。記事シートと、今日画面の「今日の1本」の両方が使う
+function articleBody(found) {
   const { issue, item, type, color } = found;
   const on = issue.date >= MARKS_FROM;
-  const tagLine = type === "deep" ? `深掘り · ${esc(item.genre)} · ${esc(item.source)}`
-    : type === "log" ? `短信 · ${esc(item.genre)} · ${esc(item.source)}`
-    : `映像 · ${esc(item.genre)} · ${esc(item.channel)}`;
   let body = "";
   if (type === "deep") body += `<div class="sheet-art ${color}">${artFor(issue, item)}</div>`;
   // 映像は「読む動画」（2026-11-23）: 本文が主役。サムネは小さく添え、根拠は末尾に置く
@@ -466,12 +536,21 @@ function sheetHtml(found) {
     : `<span class="lb">読みどころ</span><div class="prose">${rich(item.why, on)}</div>`;
   if (item.apply) body += `<span class="lb">うちでやるなら</span><div class="apply ${color}">${inlineMarks(item.apply, on)}</div>`;
   if (type === "video" && item.basis) body += `<div class="basis">${esc(item.basis)}</div>`;
-  body += `<a class="src-link" href="${esc(item.url)}" target="_blank" rel="noopener" onclick="trackSrc()">${type === "video" ? "YouTubeで観る" : "元記事を読む"} ↗</a><i class="end-mark"></i>`;
+  body += `<a class="src-link" href="${esc(item.url)}" target="_blank" rel="noopener" onclick="trackSrc('${esc(issue.date)}','${esc(item.id)}')">${type === "video" ? "YouTubeで観る" : "元記事を読む"} ↗</a><i class="end-mark"></i>`;
   body += commentBox(issue.date, item.id, "この記事へのひとこと");
+  return body;
+}
+
+function sheetHtml(found) {
+  const { item, type, color } = found;
+  const tagLine = type === "deep" ? `深掘り · ${esc(item.genre)} · ${esc(item.source)}`
+    : type === "log" ? `短信 · ${esc(item.genre)} · ${esc(item.source)}`
+    : `映像 · ${esc(item.genre)} · ${esc(item.channel)}`;
+  const body = articleBody(found), dek = dekOf(item);
   return `<div class="sheet-inner">
     <div class="sheet-head ${color}">
       <div class="hwrap">
-        <div><span class="tag">${tagLine}</span><h2>${esc(item.titleJa || item.title)}</h2></div>
+        <div><span class="tag">${tagLine} · 約${minsOf(item)}分</span><h2>${esc(headOf(item))}</h2>${dek ? `<p class="dek">${esc(dek)}</p>` : ""}</div>
         <button class="close" onclick="requestCloseSheet()" aria-label="閉じる">×</button>
       </div>
     </div>
@@ -544,7 +623,27 @@ function watchRead(found, key, sh) {
   }, { root: sh.querySelector(".sheet-inner") });
   endObserver.observe(mark);
 }
-window.trackSrc = () => track("s", currentFound);
+window.trackSrc = (date, id) => track("s", findItem(date, id));
+
+// 今日の1本は、今日画面にそのまま本文が出ている（シートを開かない）。「開いた」= 本文を読み進めた（最初の小見出しか3段落目が画面に入った）、
+// 「読んだ」= 末尾が画面に入り、表示から8秒以上たっている
+let leadObs = null;
+function watchLead(found) {
+  leadObs?.disconnect(); leadObs = null;
+  const box = document.querySelector(".lead");
+  if (!found || !box || !("IntersectionObserver" in window)) return;
+  const start = box.querySelector(".prose h4, .prose p:nth-of-type(3)") || box.querySelector(".prose"), end = box.querySelector(".end-mark"), shown = Date.now();
+  leadObs = new IntersectionObserver((es) => {
+    for (const e of es) {
+      if (!e.isIntersecting) continue;
+      leadObs.unobserve(e.target);
+      if (e.target === start) track("o", found);
+      else setTimeout(() => { if (document.contains(end)) track("e", found); }, Math.max(0, 8000 - (Date.now() - shown)));
+    }
+  });
+  if (start) leadObs.observe(start);
+  if (end) leadObs.observe(end);
+}
 
 function animateClose() {
   const ov = $("#overlay"), sh = $("#sheet");

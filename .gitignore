@@ -1,3 +1,4 @@
 scripts/out/
 scripts/*.log
 node_modules/
+research/

@@ -38,6 +38,7 @@ issues.forEach((i, idx) => {
   if (typeof i.no !== "number") err(`${tag}: no が数値でない`);
   if (idx > 0 && issues[idx - 1].no !== i.no + 1) err(`${tag}: no が連番でない（前の号は ${issues[idx - 1].no}）`);
   if (!i.headline) err(`${tag}: headline が空`);
+  if (i.lead !== undefined && ![...(i.deep || []), ...(i.log || []), ...(i.videos || [])].some((x) => x.id === i.lead)) err(`${tag}: lead「${i.lead}」の記事が号に無い`);
   for (const [kind, arr, textKey] of [["deep", i.deep || [], "summary"], ["log", i.log || [], "note"], ["videos", i.videos || [], "summary"]]) {
     const ids = new Set();
     for (const it of arr) {
@@ -52,7 +53,12 @@ issues.forEach((i, idx) => {
         const p = i.date >= "2026-11-23" && markProblem(it[f]); if (p) (idx === 0 ? err : warn)(`${t}: ${f} の印 — ${p}`);
       }
       if (kind === "deep" && idx === 0 && it.why && !it.whyHead) err(`${t}: whyHead（編集部の読みの小見出し）が無い`);
-      for (const f of ["titleJa", "basis", "whyHead"]) if (/\*\*|==|^## /m.test(it[f] || "")) (idx === 0 ? err : warn)(`${t}: ${f} に本文の印（** == ##）は使えない`);
+      // 短い題と添え書き（2026-12-08・今日画面が「開いたら本文」になった）: 最新号の深掘りには必須
+      if (kind === "deep" && idx === 0 && i.date >= "2026-12-09") {
+        if (!it.head || !it.dek) err(`${t}: head（短い題）と dek（添え書き）が要る`);
+        else if (it.head.length > 34 || /。$/.test(it.head)) err(`${t}: head は30字以内・句点なし（今 ${it.head.length}字）`);
+      }
+      for (const f of ["titleJa", "basis", "whyHead", "head", "dek"]) if (/\*\*|==|^## /m.test(it[f] || "")) (idx === 0 ? err : warn)(`${t}: ${f} に本文の印（** == ##）は使えない`);
       if (it.wild !== undefined && (kind !== "log" || it.wild !== true)) err(`${t}: wild（圏外枠）は受信ログに true でだけ付ける`);
       if (it.art !== undefined) {
         if (kind !== "deep") err(`${t}: art は深掘りにだけ付ける`);

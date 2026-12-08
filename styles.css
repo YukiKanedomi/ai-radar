@@ -322,3 +322,44 @@ footer{margin-top:24px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
   font:inherit;font-size:var(--fs-sub);font-weight:800;cursor:pointer;}
 .cbox button:disabled{opacity:.5;}
 .cbox .cmsg{font-size:var(--fs-sub);color:var(--sub);}
+
+/* ══ 2026-12-08: 今日画面を「開いたら本文」に。今日の1本／読み残しから次の1本／きょうのほか（静かな行）／下に浮くナビ ══ */
+.lead{padding:8px 4px 0;}
+.lead .kick{font-size:var(--fs-meta);font-weight:800;letter-spacing:.14em;color:color-mix(in srgb,var(--card) 82%,#000);}
+.lhead{font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:28px;
+  line-height:1.5;letter-spacing:.01em;margin:10px 0;line-break:strict;word-break:auto-phrase;text-wrap:pretty;}
+.ldek{margin:0 0 12px;font-size:15px;line-height:1.85;color:#3D4048;line-break:strict;}
+.lby{font-size:var(--fs-meta);font-weight:700;color:var(--sub);letter-spacing:.04em;margin-bottom:18px;}
+.lead-body{overflow:visible;}
+.lead-body .bwrap{max-width:none;padding:0 0 8px;}
+.lead .sheet-art{aspect-ratio:16/10;border-radius:24px;margin-bottom:22px;
+  box-shadow:0 26px 48px -26px color-mix(in srgb,var(--card) 75%,#000);}
+.lead .sheet-body p{font-size:16px;line-height:1.9;}
+.lead .prose h4{font-size:18px;margin-top:34px;}
+.sheet-head .dek{margin:8px 0 0;font-size:var(--fs-sub);line-height:1.75;opacity:.92;}
+
+/* 読み残しから、次の1本 */
+.t-next{flex-direction:row;align-items:center;gap:14px;padding:12px;background:#fff;border-radius:22px;}
+.t-next .th{flex:none;width:92px;aspect-ratio:1;border-radius:16px;overflow:hidden;background:var(--card);}
+.t-next .th img,.t-row .th img{width:100%;height:100%;object-fit:cover;display:block;}
+.t-next .body{display:flex;flex-direction:column;min-width:0;}
+.t-next .tag{color:color-mix(in srgb,var(--card) 82%,#000);letter-spacing:.06em;}
+.t-next h3{font-family:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;font-weight:800;font-size:16px;line-height:1.6;}
+
+/* きょうのほか: 白い面に、題と小さな絵の行 */
+.rows{background:#fff;border-radius:22px;padding:2px 16px;display:flex;flex-direction:column;}
+.t-row{flex-direction:row;align-items:flex-start;gap:14px;padding:14px 0;border-radius:0;border-top:1px solid var(--line);}
+.t-row:first-child{border-top:0;}
+.t-row .body{display:flex;flex-direction:column;flex:1;min-width:0;}
+.t-row .tag{color:var(--sub);letter-spacing:.04em;}
+.t-row h3{font-size:var(--fs-body);font-weight:700;line-height:1.6;}
+.t-row .th{flex:none;width:56px;height:56px;border-radius:14px;overflow:hidden;background:var(--card);}
+
+/* ナビは下に浮かせる（親指の届く所。ガラスの帯） */
+.wrap{padding-bottom:calc(112px + env(safe-area-inset-bottom));}
+.app-nav{position:fixed;z-index:20;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  margin:0;gap:4px;padding:6px;border-radius:999px;background:rgba(255,255,255,.72);
+  -webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);
+  box-shadow:0 8px 28px rgba(27,29,34,.18),inset 0 0 0 1px rgba(255,255,255,.7);}
+.app-nav button{flex:none;min-width:88px;background:none;border:0;}
+.app-nav button[aria-current="page"]{background:var(--ink);color:#fff;}
