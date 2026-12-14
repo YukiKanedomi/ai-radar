@@ -13,12 +13,23 @@ const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 /* ══ 本文の書式（2026-11-23）: 改行=段落、行頭「## 」=小見出し、**太字**、==マーカー==。古い号は印が無いので1段落のまま出る ══ */
 const MARKS_FROM = "2026-11-23"; // これより前の号は印を解釈しない（本文に == や ** がそのまま出てくる号がある）
 const inlineMarks = (t, on = true) => !on ? esc(t) : esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/==(.+?)==/g, "<mark>$1</mark>");
-function rich(text, on = true) {
-  if (!on) return `<p>${esc(text)}</p>`;
-  return String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean)
-    .map((l) => (l.startsWith("## ") ? `<h4>${inlineMarks(l.slice(3))}</h4>` : `<p>${inlineMarks(l)}</p>`)).join("");
+// 引用画像（2026-12-14）: 本文の「[図1]」だけの行に、その記事の figs[0] を出す。画像は写しを持たず、元の場所から読み込む
+// （referrer は送らない）。読めなければ枠ごと消える。出所を下に書き、押すと元記事が開く
+const FIG_LINE = /^\[図(\d)\]$/;
+function figHtml(item, n) {
+  const f = (item.figs || [])[n - 1];
+  if (!f || !/^https:\/\//.test(f.src || "")) return "";
+  return `<figure class="fig"><a href="${esc(item.url)}" target="_blank" rel="noopener"><img src="${esc(f.src)}" alt="${esc(f.cap || "")}" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('figure').remove()"></a>
+    <figcaption>${esc(f.cap || "")}<span>画像: ${esc(item.source || "")}の元記事より</span></figcaption></figure>`;
 }
-const plain = (text) => String(text || "").replace(/^## /gm, "").replace(/\*\*|==/g, "").replace(/\n+/g, " ");
+function rich(text, on = true, item = null) {
+  if (!on) return `<p>${esc(text)}</p>`;
+  return String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => {
+    const fig = l.match(FIG_LINE);
+    return fig ? (item ? figHtml(item, Number(fig[1])) : "") : l.startsWith("## ") ? `<h4>${inlineMarks(l.slice(3))}</h4>` : `<p>${inlineMarks(l)}</p>`;
+  }).join("");
+}
+const plain = (text) => String(text || "").replace(/^\[図\d\]$/gm, "").replace(/^## /gm, "").replace(/\*\*|==/g, "").replace(/\n+/g, " ");
 
 /* ══ 読んだ記録（2026-11-23）: 開いた(o)・末尾まで読んだ(e)・元記事を開いた(s) を端末に残す。
    合言葉（?me=… を一度開いた端末だけが持つ）と READS_URL の両方があるときだけ、集計の受け皿へも送る ══ */
@@ -528,7 +539,7 @@ function articleBody(found) {
       <span>${esc(item.channel)}<br>${fmtViews(item.views)}（収集時点） · 公開 ${esc(item.publishedAt || "")}</span></div>`;
   }
   if (item.titleJa && item.title) body += `<p class="orig">${esc(item.title)}</p>`;
-  body += `<div class="prose">${rich(type === "log" ? item.note : (item.summary || item.note), on)}</div>`;
+  body += `<div class="prose">${rich(type === "log" ? item.note : (item.summary || item.note), on, item)}</div>`;
   // 編集部の読み（why）は、記事の最後の一節として続けて出す（2026-11-23: 「なぜ面白いか」「仮説」の札は面白くない、と本人）。
   // whyHead（その一節の小見出し）がある号は札なしで本文に続け、無い古い号は「読みどころ」の札を付ける
   if (type === "deep" && item.why) body += item.whyHead

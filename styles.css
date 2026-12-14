@@ -281,6 +281,12 @@ footer{margin-top:24px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .prose h4 + p{margin-top:8px;}
 .prose strong,.apply strong{font-weight:800;}
 .prose mark,.apply mark{background:linear-gradient(transparent 58%,var(--hl) 58%);color:inherit;font-weight:700;padding:0 1px;}
+/* 引用画像（2026-12-14）: 本文の途中に置く元記事の写真。出所を下に小さく書く */
+.prose .fig{margin:22px 0 24px;}
+.prose .fig a{display:block;border-radius:var(--r-s);overflow:hidden;background:rgba(0,0,0,.05);}
+.prose .fig img{display:block;width:100%;height:auto;max-height:78vh;object-fit:contain;}
+.prose .fig figcaption{margin-top:8px;font-size:13px;line-height:1.6;opacity:.78;}
+.prose .fig figcaption span{display:block;font-size:11px;opacity:.75;letter-spacing:.04em;}
 .sheet-body .vsrc{display:flex;gap:12px;align-items:center;margin-bottom:12px;
   font-size:var(--fs-meta);font-weight:700;color:var(--sub);line-height:1.6;}
 .sheet-body .vsrc img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r-s);flex:none;}
