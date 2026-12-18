@@ -59,12 +59,12 @@ issues.forEach((i, idx) => {
         else if (it.head.length > 34 || /。$/.test(it.head)) err(`${t}: head は30字以内・句点なし（今 ${it.head.length}字）`);
       }
       for (const f of ["titleJa", "basis", "whyHead", "head", "dek"]) if (/\*\*|==|^## /m.test(it[f] || "")) (idx === 0 ? err : warn)(`${t}: ${f} に本文の印（** == ##）は使えない`);
-      // 引用画像（2026-12-14）: 深掘りにだけ、2枚まで。写しは持たず https の URL だけ。本文の「[図n]」の行と1対1で対応させる
-      const figMarks = (String(it.summary || "").match(/^\[図\d\]$/gm) || []).map((m) => Number(m[2]));
+      // 引用画像（2026-12-14。12-19 から短信にも）: 深掘りは2枚まで、短信は1枚まで。映像には付けない。写しは持たず https の URL だけ。本文の「[図n]」の行と1対1で対応させる
+      const figMarks = (String((kind === "log" ? it.note : it.summary) || "").match(/^\[図\d\]$/gm) || []).map((m) => Number(m[2]));
       if (it.figs !== undefined || figMarks.length) {
         const figs = Array.isArray(it.figs) ? it.figs : [];
-        if (kind !== "deep") err(`${t}: figs（引用画像）は深掘りにだけ付ける`);
-        if (figs.length > 2) err(`${t}: figs は2枚まで`);
+        if (kind === "videos") err(`${t}: figs（引用画像）は映像には付けない`);
+        if (figs.length > (kind === "log" ? 1 : 2)) err(`${t}: figs は深掘り2枚・短信1枚まで`);
         figs.forEach((f, n) => {
           if (!/^https:\/\/[^\s"'<>]+$/.test(f.src || "")) err(`${t}: figs[${n}].src は https の画像 URL にする`);
           if (!f.cap || f.cap.length > 60 || /\*\*|==|^## /m.test(f.cap)) err(`${t}: figs[${n}].cap（何の画像かの説明）は60字以内・印なしで書く`);
