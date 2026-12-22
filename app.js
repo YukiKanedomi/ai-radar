@@ -1,4 +1,4 @@
-// AI活用レーダー — リキッド・モザイク v2（ビルド不要・依存なし）
+// AI活用レーダー（ビルド不要・依存なし）
 // IA: 今日 / 探す（アーカイブ・検索・映像） / 振り返る（週の読み物＋週・月の集計）
 // URL: ?view=issue&date=YYYY-MM-DD&item=d1 のように日付＋安定IDで状態を表す
 let DATA = null, WEEKLY = null;
@@ -6,7 +6,6 @@ let FULL = false; // 全号を読み込んだか。起動時は直近15号（dat
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const PLAY = `<svg class="pl" viewBox="0 0 30 22" aria-hidden="true"><rect width="30" height="22" rx="5" fill="#22242A" opacity=".88"/><path d="M12 6 L21 11 L12 16 Z" fill="#F2F1EC"/></svg>`;
 const DEEP_C = ["c0", "c1", "c2"]; // 面の識別色（編集的な意味は無し・3本は同格）
 const fmtViews = (n) => n == null ? "" : `視聴 ${Number(n).toLocaleString("ja-JP")}`;
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -153,9 +152,9 @@ async function boot() {
     history.replaceState({ hasItem: !!state.item }, "", buildQuery(state));
     render();
   } catch (e) {
-    $("#main").innerHTML = `<div class="tile t-state">
+    $("#main").innerHTML = `<div class="t-state">
       <p>受信に失敗しました。通信状態を確認してください。</p>
-      <button onclick="location.reload()">再試行</button>
+      <button class="btn main" onclick="location.reload()">再試行</button>
     </div>`;
   }
 }
@@ -170,7 +169,7 @@ const needsFull = () => !FULL && (state.view === "explore" || state.view === "re
 let fullWait = null;
 function loadFull() {
   fullWait ||= getJson("data/issues.json").then((d) => { DATA = { ...d, status: DATA.status }; FULL = true; flushReads(); render(); })
-    .catch(() => { $("#main").innerHTML = `<div class="tile t-state"><p>過去の号を読み込めませんでした。</p><button onclick="render()">再試行</button></div>`; })
+    .catch(() => { $("#main").innerHTML = `<div class="t-state"><p>過去の号を読み込めませんでした。</p><button class="btn main" onclick="render()">再試行</button></div>`; })
     .finally(() => { fullWait = null; });
 }
 
@@ -203,14 +202,14 @@ const mdW = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}（${"日月火水木金
 function findItem(date, id) {
   const issue = issueByDate(date);
   if (!issue) return null;
-  let item = issue.deep.find((x) => x.id === id);
-  if (item) return { issue, item, type: "deep", color: DEEP_C[issue.deep.indexOf(item) % 3] };
-  item = issue.log.find((x) => x.id === id);
-  if (item) return { issue, item, type: "log", color: "cl" };
-  item = (issue.videos || []).find((x) => x.id === id);
-  if (item) return { issue, item, type: "video", color: "cv" };
+  for (const [type, list] of [["deep", issue.deep], ["log", issue.log], ["video", issue.videos || []]]) {
+    const item = list.find((x) => x.id === id);
+    if (item) return { issue, item, type, color: colorOf(issue, item) };
+  }
   return null;
 }
+// 記事の色: 号の中の並び順で3色を回す（一覧の小さな絵と、開いた記事の色が同じになる）
+const colorOf = (issue, item) => DEEP_C[Math.max(0, [...issue.deep, ...issue.log, ...(issue.videos || [])].indexOf(item)) % 3];
 
 /* ══ 描画 ══ */
 let mainKey = null; // いま出している一覧の中身。記事を開閉しただけなら一覧は作り直さない（画像の読み直し・位置のずれ・書きかけの文の消失を防ぐ）
@@ -224,9 +223,10 @@ function render() { // 返り値: 一覧を作り直したか
   $('.app-nav button[data-nav="today"]').textContent = stale ? "最新号" : "今日";
   const m = $("#main");
   if (needsFull()) {
-    mainKey = null; m.innerHTML = `<div class="t-empty tile">過去の号を読み込んでいます…</div>`;
+    mainKey = null; m.innerHTML = `<div class="t-state">過去の号を読み込んでいます…</div>`;
     loadFull(); return true;
   }
+  navAway(false); navY = null; // 画面を作り直したらナビを出す
   const key = [state.view, state.view === "issue" ? state.date : "", state.period, state.q, state.vf, DATA.meta.currentIssue, stale].join("|");
   if (key === mainKey) { markRead(); syncSheet(); return false; }
   mainKey = key;
@@ -234,15 +234,15 @@ function render() { // 返り値: 一覧を作り直したか
   applyPalette(shown); // 号ごとの色（art.js）
   if (state.view === "today") {
     const issue = currentIssue();
-    setHeadSub(`No.${issue.no} — ${esc(issue.date)}<br><b>深掘り${issue.deep.length} · 短信${issue.log.length} · 映像${(issue.videos || []).length}</b>`);
-    m.innerHTML = (stale ? `<div class="tile t-notice">${preparing() ? "今日の号は準備中です。7時半ごろに届きます。" : `最新号は${mdW(issue.date)}です。今日の号はまだ届いていません。`}</div>` : "") + todayView(issue);
+    setHeadSub(`第${issue.no}号 · ${mdW(issue.date)}`);
+    m.innerHTML = (stale ? `<div class="t-notice">${preparing() ? "今日の号は準備中です。7時半ごろに届きます。" : `最新号は${mdW(issue.date)}です。今日の号はまだ届いていません。`}</div>` : "") + todayView(issue);
   } else if (state.view === "issue") {
     const issue = issueByDate(state.date) || currentIssue();
-    setHeadSub(`No.${issue.no} — ${esc(issue.date)}`);
-    m.innerHTML = `<div class="tile t-back"><button onclick="navTo('explore')">← 探すへ戻る</button></div>` + issueMosaic(issue);
+    setHeadSub(`第${issue.no}号 · ${mdW(issue.date)}`);
+    m.innerHTML = `<div class="chips"><button class="btn" onclick="navTo('explore')">← 探すへ戻る</button></div>` + issueView(issue);
   } else if (state.view === "explore") {
     const total = DATA.issues.reduce((n, i) => n + i.deep.length + i.log.length + (i.videos || []).length, 0);
-    setHeadSub(`全${DATA.issues.length}号 · <b>${total}本を収蔵</b>`);
+    setHeadSub(`全${DATA.issues.length}号 · ${total}本`);
     m.innerHTML = exploreView();
     const inp = $("#search-in");
     if (inp) {
@@ -253,12 +253,12 @@ function render() { // 返り値: 一覧を作り直したか
         if (!k) return;
         if (store.get("air.key") !== k[1]) store.set("air.sent", "{}"); // 合言葉を入れ直したら、送り直す
         store.set("air.key", k[1]); inp.value = ""; state.q = "";
-        $("#explore-body").innerHTML = `<div class="tile t-state"><p>この端末を登録しました。読んだ記録を送ります。</p></div>`;
+        $("#explore-body").innerHTML = `<div class="t-state"><p>この端末を登録しました。読んだ記録を送ります。</p></div>`;
         flushReads();
       });
       inp.addEventListener("input", () => {
         if (inp.value.trim().startsWith("me:")) return;
-        state.q = inp.value.trim();
+        state.q = inp.value.trim(); hitsShown = HITS;
         history.replaceState({ hasItem: false }, "", buildQuery(state));
         $("#explore-body").innerHTML = exploreBody();
       });
@@ -278,6 +278,15 @@ function markRead() {
     el.classList.toggle("is-read", c === " is-read"); el.classList.toggle("is-seen", c === " is-seen");
   });
 }
+// 下のナビ: 読み進める間は隠し、少し戻すか、いちばん下まで来たら出す（2026-12-22）
+let navY = null;
+const navAway = (on) => $(".app-nav").classList.toggle("away", on);
+addEventListener("scroll", () => {
+  const y = Math.max(0, scrollY);
+  if (navY === null) { navY = y; return; }
+  if (y < 80 || y + innerHeight > document.documentElement.scrollHeight - 60) { navAway(false); navY = y; }
+  else if (Math.abs(y - navY) > 10) { navAway(y > navY); navY = y; }
+}, { passive: true });
 function setHeadSub(html) { $("#head-sub").innerHTML = html; }
 window.navTo = (v) => navigate({ view: v, item: null, q: "", date: null });
 document.querySelectorAll(".app-nav button").forEach((b) => {
@@ -330,88 +339,55 @@ function shelfItems(issue, n = 4) {
   return out;
 }
 
+// 記事の1行。どの一覧もこの形（2026-12-22 に全画面でそろえた）。tag は esc 済みの文字列を渡す
+function rowHtml(issue, x, { tag = "", dek = "", full = false, thumb = true } = {}) {
+  const color = colorOf(issue, x);
+  return `<button class="t-row ${color}${readCls(issue.date, x.id)}" data-item="${esc(x.id)}" data-read="${esc(issue.date)}/${esc(x.id)}" onclick="openItem('${esc(issue.date)}','${esc(x.id)}',this)">
+      <span class="body"><span class="tag">${tag}</span><h3>${esc(headOf(x))}</h3>${dek && !full ? `<span class="dek">${esc(dek)}</span>` : ""}</span>
+      ${thumb ? `<span class="th">${thumbOf(issue, x)}</span>` : ""}${full ? `<span class="dek full">${esc(dek)}</span>` : ""}</button>`;
+}
+const kindOf = (issue, x) => issue.deep.includes(x) ? "深掘り" : issue.log.includes(x) ? "短信" : "映像";
+const secHtml = (title, note = "") => `<h2 class="sec">${title}${note ? `<span>${note}</span>` : ""}</h2>`;
+const othersHtml = (issue, lead, title) => {
+  const rest = [...issue.deep, ...issue.log, ...(issue.videos || [])].filter((x) => x !== lead);
+  return rest.length ? secHtml(title, `${rest.length}本`) + `<div class="rows">${rest.map((x) =>
+    rowHtml(issue, x, { tag: `${x.wild ? `<span class="wild">圏外</span> · ` : ""}${kindOf(issue, x)} · 約${minsOf(x)}分${photoBy(x)}` })).join("")}</div>` : "";
+};
+// 号の末尾（後記・受信メモ・ひとこと）
+function issueTail(issue) {
+  const after = issue.afterword || issue.outro; // データの鍵は outro（古い号の一部は afterword）
+  let h = "";
+  if (after) h += `<p class="note"><b>後記</b>${nameIds(after, issue)}</p>`;
+  if (issue.intro) h += `<details class="t-memo"><summary>この号の受信メモ</summary><p>${nameIds(issue.intro, issue)}</p></details>`;
+  return h;
+}
+
 function todayView(issue) {
   const lead = leadOf(issue);
-  if (!lead) return issueMosaic(issue);
-  const { item } = lead, color = "c0", dek = dekOf(item), r = readOf(issue.date, item.id); // 色は号の1色目に固定（題の上の小さな字が読める濃さ）
-  let h = `<article class="lead ${color}">
-    <div class="kick">今日の1本 · ${esc(item.genre)}</div>
-    <h2 class="lhead">${esc(headOf(item))}</h2>
-    ${dek ? `<p class="ldek">${esc(dek)}</p>` : ""}
-    <div class="lby">${esc(item.source || item.channel || "")}の${lead.type === "video" ? "動画" : "記事"}から · 約${minsOf(item)}分${r.e ? " · 読んだ" : ""}</div>
-    <div class="sheet-body lead-body"><div class="bwrap ${color}">${articleBody({ ...lead, color })}</div></div>
-  </article>`;
-  const row = (i, x, kind, n, extra = "") => `<button class="tile t-row${readCls(i.date, x.id)}" data-item="${esc(x.id)}" data-read="${esc(i.date)}/${esc(x.id)}" onclick="openItem('${esc(i.date)}','${esc(x.id)}',this)">
-      <span class="body"><span class="tag">${kind} · ${esc(x.genre)}${extra}</span><h3>${esc(headOf(x))}</h3></span>
-      <span class="th ${DEEP_C[n % 3]}">${thumbOf(i, x)}</span></button>`;
-  const rest = [...issue.deep.filter((x) => x !== item).map((x) => [x, "深掘り"]), ...issue.log.filter((x) => x !== item).map((x) => [x, "短信"]),
-    ...(issue.videos || []).filter((x) => x !== item).map((x) => [x, "映像"])];
-  if (rest.length) {
-    h += `<div class="tile t-sec"><span class="s">きょうのほか</span><span class="r"></span><span class="n">${rest.length}本</span></div><div class="rows">`;
-    rest.forEach(([x, kind], n) => { h += row(issue, x, kind, n, ` · 約${minsOf(x)}分${photoBy(x)}`); });
-    h += `</div>`;
-  }
+  if (!lead) return issueView(issue);
+  let h = articleHtml(lead, true) + othersHtml(issue, lead.item, "きょうのほか");
   const shelf = shelfItems(issue);
   if (shelf.length) {
-    h += `<div class="tile t-sec"><span class="s">読み残しから</span><span class="r"></span></div>`;
+    h += secHtml("読み残しから");
     shelf.forEach((o, n) => {
-      h += `<button class="tile t-next ${DEEP_C[n % 3]}" onclick="openItem('${esc(o.i.date)}','${esc(o.x.id)}',this)">
+      h += `<button class="t-next ${DEEP_C[n % 3]}" onclick="openItem('${esc(o.i.date)}','${esc(o.x.id)}',this)">
         <span class="th">${thumbOf(o.i, o.x)}</span>
         <span class="body"><span class="tag">${mdW(o.i.date)} · 約${minsOf(o.x)}分${photoBy(o.x)}</span><h3>${esc(headOf(o.x))}</h3></span></button>`;
     });
   }
-  const after = issue.afterword || issue.outro;
-  if (after) h += `<div class="tile t-after"><span class="tag">後記</span><p>${nameIds(after, issue)}</p></div>`;
-  if (issue.intro) h += `<details class="tile t-memo"><summary>この号の受信メモ</summary><p>${nameIds(issue.intro, issue)}</p></details>`;
+  h += issueTail(issue);
   const silent = store.get("air.key") ? DATA.status?.silent || [] : []; // 3日以上0本の収集源（collect.mjs が調べる）。本人の端末にだけ出す
-  if (silent.length) h += `<div class="tile t-notice">収集が止まっています: ${silent.map((s) => `${esc(s.source)}（${+s.days}日続けて0本）`).join("、")}</div>`;
-  h += commentBox(issue.date, "", "この号へのひとこと") || `<div class="tile t-strip"><span class="s">感想はチャットで伝えると選定眼が育つ</span></div>`;
-  return h;
+  if (silent.length) h += `<div class="t-notice">収集が止まっています: ${silent.map((s) => `${esc(s.source)}（${+s.days}日続けて0本）`).join("、")}</div>`;
+  return h + commentBox(issue.date, "", "この号へのひとこと");
 }
 
-/* ── 号の盤面（2026-11-14: 1列・絵つき・題は切らない・冒頭の見出しなし） ── */
-function issueMosaic(issue) {
+/* ── 過去の号: 今日画面と同じ頭（押すと本文が開く）と、ほかの記事の行 ── */
+function issueView(issue) {
+  const lead = leadOf(issue);
   let h = "";
-  issue.deep.forEach((d, i) => {
-    h += `<button class="tile t-deep ${DEEP_C[i % 3]}${readCls(issue.date, d.id)}" data-item="${esc(d.id)}" onclick="openItem('${esc(issue.date)}','${esc(d.id)}',this)">
-      <span class="art">${artFor(issue, d)}</span>
-      <span class="body">
-        <span class="tag">${esc(d.genre)} · ${esc(d.source)}</span>
-        <h2>${esc(d.titleJa || d.title)}</h2>
-        <span class="foot">読む →</span>
-      </span>
-    </button>`;
-  });
-  if (issue.log.length) h += `<div class="tile t-sec"><span class="s">短信</span><span class="r"></span></div>`;
-  issue.log.forEach((l, i) => {
-    h += `<button class="tile t-log${readCls(issue.date, l.id)}" data-item="${esc(l.id)}" onclick="openItem('${esc(issue.date)}','${esc(l.id)}',this)">
-      <span class="mark ${DEEP_C[i % 3]}">${motifOf(l.genre)}</span>
-      <span class="body">
-        <span class="tag">${l.wild ? `<b class="wild">圏外</b>` : ""}${esc(l.genre)} · ${esc(l.source)}</span>
-        <h3>${esc(l.titleJa || l.title)}</h3>
-      </span>
-    </button>`;
-  });
-  const vids = issue.videos || [];
-  if (vids.length) {
-    h += `<div class="tile t-sec"><span class="s">映像</span><span class="r"></span><span class="n">字幕全文を読んで書いた読み物</span></div>`;
-    vids.forEach((v) => {
-      h += `<button class="tile t-video${readCls(issue.date, v.id)}" data-item="${esc(v.id)}" onclick="openItem('${esc(issue.date)}','${esc(v.id)}',this)">
-        <span class="vthumb"><img src="https://i.ytimg.com/vi/${esc(v.videoId)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.remove()"></span>
-        <span class="body">
-          <span class="tag">${esc(v.genre)} · ${esc(v.channel)}</span>
-          <h3>${esc(v.titleJa || v.title)}</h3>
-        </span>
-      </button>`;
-    });
-  }
-  const after = issue.afterword || issue.outro; // データの鍵は outro（古い号の一部は afterword）
-  if (after) {
-    h += `<div class="tile t-after"><span class="tag">後記</span><p>${nameIds(after, issue)}</p></div>`;
-  }
-  if (issue.intro) h += `<details class="tile t-memo"><summary>この号の受信メモ</summary><p>${nameIds(issue.intro, issue)}</p></details>`;
-  h += commentBox(issue.date, "", "この号へのひとこと") || `<div class="tile t-strip"><span class="s">感想はチャットで伝えると選定眼が育つ</span></div>`;
-  return h;
+  if (lead) h += `<button class="t-hero ${lead.color}${readCls(issue.date, lead.item.id)}" data-item="${esc(lead.item.id)}" data-read="${esc(issue.date)}/${esc(lead.item.id)}" onclick="openItem('${esc(issue.date)}','${esc(lead.item.id)}',this)">
+      ${headHtml(lead, "この号の1本")}<span class="sheet-art">${artFor(issue, lead.item)}</span></button>`;
+  return h + othersHtml(issue, lead?.item, "この号のほか") + issueTail(issue) + commentBox(issue.date, "", "この号へのひとこと");
 }
 window.openItem = (date, id, el) => {
   pendingOrigin = el || null;
@@ -420,95 +396,64 @@ window.openItem = (date, id, el) => {
 
 /* ── 探す ── */
 function exploreView() {
-  return `<div class="tile t-search">
-      <input id="search-in" type="search" placeholder="全号を検索（タイトル・要約・適用…）" value="${esc(state.q)}" aria-label="アーカイブ検索">
-    </div>
-    <div class="tile chips" role="group" aria-label="表示切替">
-      <button aria-pressed="${state.vf !== "video"}" onclick="setVf('issues')">号一覧</button>
-      <button aria-pressed="${state.vf === "video"}" onclick="setVf('video')">映像</button>
-    </div>
-    <div id="explore-body" style="display:contents">${exploreBody()}</div>`;
+  return `<input id="search-in" class="t-search" type="search" placeholder="全号から探す" value="${esc(state.q)}" aria-label="全号から探す">
+    <div id="explore-body">${exploreBody()}</div>`;
 }
 window.setVf = (vf) => navigate({ vf, q: "" }, { push: false });
 
 function exploreBody() {
   if (state.q) return searchResults(state.q);
-  if (state.vf === "video") return allVideos();
-  // 月→号の段階アーカイブ
-  let h = "", lastMonth = "";
-  for (const i of DATA.issues) {
-    const month = i.date.slice(0, 7);
-    if (month !== lastMonth) {
-      lastMonth = month;
-      h += `<div class="tile t-month"><span class="s">${esc(periodLabel(month))}</span><span class="r"></span></div>`;
-    }
-    h += `<button class="tile t-issue-row" onclick="navigate({view:'issue',date:'${esc(i.date)}',item:null})">
-      <span class="no">第${i.no}号 · ${esc(i.date)}</span>
-      <h3>${esc(i.headline)}</h3>
-      <span class="cnt">深掘り${i.deep.length} · 短信${i.log.length} · 映像${(i.videos || []).length}${readCount(i)}</span>
-    </button>`;
-  }
-  return h || `<div class="tile t-empty">まだ号がありません。</div>`;
+  const chips = `<div class="chips" role="group" aria-label="表示切替">
+      <button class="btn" aria-pressed="${state.vf !== "video"}" onclick="setVf('issues')">号</button>
+      <button class="btn" aria-pressed="${state.vf === "video"}" onclick="setVf('video')">映像</button>
+    </div>`;
+  if (state.vf === "video") return chips + allVideos();
+  return chips + byMonth(DATA.issues, (i) => i.date, issueRow);
+}
+// 月ごとに見出しをつけて、行を1枚の面にまとめる
+function byMonth(list, dateOf, row, cls = "") {
+  const months = new Map();
+  for (const x of list) { const m = dateOf(x).slice(0, 7); months.set(m, (months.get(m) || "") + row(x)); }
+  return [...months].map(([m, rows]) => secHtml(periodLabel(m)) + `<div class="rows ${cls}">${rows}</div>`).join("");
+}
+function issueRow(i) {
+  // 題は「この号の1本」の短い題、その下にほかの深掘り。号の見出し（3つの話をつないだ長い文）は一覧では切れてしまう
+  const lead = leadOf(i), others = i.deep.filter((x) => x !== lead?.item).map(headOf).join(" ／ ");
+  return `<button class="t-row ${DEEP_C[i.no % 3]}" onclick="navigate({view:'issue',date:'${esc(i.date)}',item:null})">
+      <span class="body"><span class="tag">${mdW(i.date)} · 第${i.no}号${readCount(i)}</span><h3>${esc(lead ? headOf(lead.item) : i.headline)}</h3>${others ? `<span class="dek others">${esc(others)}</span>` : ""}</span>
+      ${lead ? `<span class="th">${drawnOf(i, lead.item)}</span>` : ""}</button>`;
 }
 window.navigate = navigate;
 function readCount(i) {
   const all = [...i.deep, ...i.log, ...(i.videos || [])];
   const n = all.filter((x) => readOf(i.date, x.id).e).length;
-  return n ? ` · <b class="rc">読んだ ${n}/${all.length}</b>` : "";
+  return n ? ` · 読んだ ${n}/${all.length}` : "";
 }
 
 function allVideos() {
-  const all = [];
-  for (const issue of DATA.issues) for (const v of (issue.videos || [])) all.push({ ...v, date: issue.date, no: issue.no });
-  all.sort((a, b) => b.date.localeCompare(a.date) || (b.publishedAt || "").localeCompare(a.publishedAt || ""));
-  if (!all.length) return `<div class="tile t-empty">まだ映像の受信はありません。</div>`;
-  let h = "", lastDate = "";
-  for (const v of all) {
-    if (v.date !== lastDate) {
-      lastDate = v.date;
-      h += `<div class="tile t-sec"><span class="s">第${v.no}号</span><span class="r"></span><span class="n">${esc(v.date)}</span></div>`;
-    }
-    h += `<button class="tile t-vroom" data-item="${esc(v.id)}" onclick="openItem('${esc(v.date)}','${esc(v.id)}',this)">
-      <span class="vthumb"><img src="https://i.ytimg.com/vi/${esc(v.videoId)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">${PLAY}</span>
-      <span class="vbody">
-        <h3>${esc(v.titleJa || v.title)}</h3>
-        <span class="vm">${esc(v.channel)} · ${fmtViews(v.views)} · ${esc(v.publishedAt || "")}</span>
-        <span class="note">${esc(plain(v.summary || v.note || ""))}</span>
-      </span>
-    </button>`;
-  }
-  return h;
+  const all = DATA.issues.flatMap((issue) => (issue.videos || []).map((v) => ({ issue, v })));
+  return byMonth(all, (o) => o.issue.date, ({ issue, v }) => rowHtml(issue, v, { tag: `${mdW(issue.date)} · ${esc(v.channel)}` }), "wide")
+    || `<div class="t-state">まだ映像の受信はありません。</div>`;
 }
 
 function searchAll(q) {
   const needle = q.toLowerCase();
   const hit = (...fields) => fields.some((f) => plain(f).toLowerCase().includes(needle));
   const out = [];
-  for (const issue of DATA.issues) {
-    for (const d of issue.deep) if (hit(d.title, d.titleJa, d.summary, d.why, d.apply, d.genre, d.source))
-      out.push({ kind: "深掘り", date: issue.date, id: d.id, title: d.titleJa || d.title, sub: d.genre + " · " + d.source });
-    for (const l of issue.log) if (hit(l.title, l.titleJa, l.note, l.apply, l.genre, l.source))
-      out.push({ kind: "短信", date: issue.date, id: l.id, title: l.titleJa || l.title, sub: l.genre + " · " + l.source });
-    for (const v of (issue.videos || [])) if (hit(v.title, v.titleJa, v.summary, v.note, v.apply, v.genre, v.channel))
-      out.push({ kind: "映像", date: issue.date, id: v.id, title: v.titleJa || v.title, sub: v.channel });
-  }
+  for (const issue of DATA.issues) for (const x of [...issue.deep, ...issue.log, ...(issue.videos || [])])
+    if (hit(x.title, x.titleJa, x.head, x.dek, x.summary, x.note, x.why, x.apply, x.genre, x.source, x.channel)) out.push({ issue, x });
   return out;
 }
+const HITS = 40; // 一度に並べる数（全部並べると、1文字打つごとに重くなる）
+let hitsShown = HITS;
 function searchResults(q) {
   const rs = searchAll(q);
-  if (!rs.length) return `<div class="tile t-empty">「${esc(q)}」に一致する受信はありません。</div>`;
-  return rs.map((r) => {
-    return `<button class="tile t-result" onclick="openItemFromSearch('${esc(r.date)}','${esc(r.id)}',this)">
-      <span class="meta"><span class="kind">${r.kind}</span>${esc(r.date)}${r.sub ? " · " + esc(r.sub) : ""}</span>
-      <h3>${esc(r.title)}</h3>
-    </button>`;
-  }).join("");
+  if (!rs.length) return `<div class="t-state">「${esc(q)}」に一致する記事はありません。</div>`;
+  return secHtml(`「${esc(q)}」`, `${rs.length}本`) + `<div class="rows">${rs.slice(0, hitsShown).map(({ issue, x }) =>
+    rowHtml(issue, x, { tag: `${mdW(issue.date)} · ${kindOf(issue, x)} · ${esc(x.source || x.channel || "")}`, dek: dekOf(x), thumb: false })).join("")}</div>`
+    + (rs.length > hitsShown ? `<button class="btn" onclick="moreHits()">続きを見る（あと${rs.length - hitsShown}本）</button>` : "");
 }
-window.openItemFromSearch = (date, id, el) => {
-  pendingOrigin = el || null;
-  navigate({ view: "issue", date, item: id });
-};
-
+window.moreHits = () => { hitsShown += HITS; $("#explore-body").innerHTML = exploreBody(); };
 /* ── 振り返る ── */
 function isoWeekStr(dateStr) {
   const d = new Date(dateStr + "T00:00:00Z");
@@ -529,7 +474,7 @@ function reviewView() {
   const periods = [...new Set(DATA.issues.map((i) => periodOf(i.date, mode)))].sort().reverse();
   const cur = periods.includes(state.period) ? state.period : periods[0];
   const idx = periods.indexOf(cur);
-  setHeadSub(`${esc(periodLabel(cur))}<br><b>${mode === "week" ? "週" : "月"}の振り返り</b>`);
+  setHeadSub(esc(periodLabel(cur)));
 
   const issues = DATA.issues.filter((i) => periodOf(i.date, mode) === cur);
   const items = issues.flatMap((i) => [...i.deep, ...i.log]);
@@ -541,47 +486,29 @@ function reviewView() {
   // 週の読み物: 日曜の自動実行が data/weekly.json に書く。週は to（日曜）の属する週・月で引く
   const weeklies = (WEEKLY.weeks || []).filter((w) => w.to && periodOf(w.to, mode) === cur);
 
-  let h = `<div class="tile chips" role="group" aria-label="期間の単位">
-      <button aria-pressed="${mode === "week"}" onclick="navigate({period:'${esc(periodOf(currentIssue().date, "week"))}'},{push:false})">週</button>
-      <button aria-pressed="${mode === "month"}" onclick="navigate({period:'${esc(periodOf(currentIssue().date, "month"))}'},{push:false})">月</button>
-    </div>
-    <div class="tile period-nav">
-      <button class="pn" ${idx >= periods.length - 1 ? "disabled" : ""} onclick="navigate({period:'${esc(periods[idx + 1] || cur)}'},{push:false})" aria-label="前の期間">←</button>
-      <span class="label">${esc(periodLabel(cur))}</span>
-      <button class="pn" ${idx <= 0 ? "disabled" : ""} onclick="navigate({period:'${esc(periods[idx - 1] || cur)}'},{push:false})" aria-label="次の期間">→</button>
-    </div>
+  const go = (p) => `onclick="navigate({period:'${esc(p)}'},{push:false})"`;
+  let h = `<div class="chips" role="group" aria-label="期間">
+      <button class="btn" aria-pressed="${mode === "week"}" ${go(periodOf(currentIssue().date, "week"))}>週</button>
+      <button class="btn" aria-pressed="${mode === "month"}" ${go(periodOf(currentIssue().date, "month"))}>月</button>
+      <span class="sp"></span>
+      <button class="btn pn" ${idx >= periods.length - 1 ? "disabled" : ""} ${go(periods[idx + 1] || cur)} aria-label="前の期間">←</button>
+      <button class="btn pn" ${idx <= 0 ? "disabled" : ""} ${go(periods[idx - 1] || cur)} aria-label="次の期間">→</button>
     </div>`;
   if (weeklies.length) h += weeklies.map(weeklyTile).join("");
-  else if (mode === "week" && idx === 0) h += `<div class="tile t-weekly-wait">週の読み物は日曜の朝に届きます</div>`;
-  h += `<div class="stat-row"><div class="tile t-stat"><span class="num">${issues.length}</span><span class="lb">発行号</span><span class="foot">記事${items.length}本</span></div>
-    <div class="tile t-stat"><span class="num">${vids.length}</span><span class="lb">映像</span><span class="foot">字幕全文を読んで要約</span></div></div>`;
-
-  const genreRows = Object.entries(genres).sort((a, b) => b[1] - a[1]);
-  h += `<div class="tile t-list"><span class="tag">ジャンルの電波（実受信数）</span><ul>` +
-    (genreRows.map(([g, n]) => `<li><b>${esc(g)}</b><span class="n">${n}本</span></li>`).join("") || "<li>受信なし</li>") +
-    `</ul></div>`;
-  h += `<div class="tile t-list"><span class="tag">源の内訳</span><ul>` +
-    (Object.entries(sources).sort((a, b) => b[1] - a[1]).map(([s, n]) => `<li><b>${esc(s)}</b><span class="n">${n}本</span></li>`).join("") || "<li>受信なし</li>") +
-    `</ul></div>`;
-
-  h += `<div class="tile t-sec"><span class="s">この期間の号</span><span class="r"></span></div>`;
-  for (const i of issues) {
-    h += `<button class="tile t-issue-row" onclick="navigate({view:'issue',date:'${esc(i.date)}',item:null})">
-      <span class="no">第${i.no}号 · ${esc(i.date)}</span>
-      <h3>${esc(i.headline)}</h3>
-    </button>`;
-  }
-  return h;
+  else if (mode === "week" && idx === 0) h += `<p class="note">週の読み物は日曜の朝に届きます。</p>`;
+  h += secHtml(`${esc(periodLabel(cur))}の号`, `${issues.length}号 · 記事${items.length}本 · 映像${vids.length}本`) + `<div class="rows">${issues.map(issueRow).join("")}</div>`;
+  const tally = (title, o) => secHtml(title) + `<div class="rows"><ul class="tally">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<li>${esc(k)}<span>${n}本</span></li>`).join("")}</ul></div>`;
+  return h + tally("ジャンルの内訳", genres) + tally("出どころの内訳", sources);
 }
-// 週の読み物タイル。題・理由・所感は切らずに全文を出す（2026-11-14）
+// 週の読み物。理由・所感は切らずに全文を出す（2026-11-14）。題は記事の短い題
 function weeklyTile(w) {
-  const picks = w.picks || [];
-  return `<div class="tile t-weekly">
-    <span class="tag">週の読み物 · ${esc(w.from)}〜${esc(w.to)}</span>
-    <h3>${esc(w.title || "今週の3本")}</h3>
-    ${picks.map((p) => `<button class="pick" onclick="openItemFromSearch('${esc(p.date)}','${esc(p.id)}',this)"><b>${esc(p.title)}</b><span>${esc(p.reason || "")}</span></button>`).join("")}
-    ${w.trend ? `<p class="trend">${esc(w.trend)}</p>` : ""}
-  </div>`;
+  const picks = (w.picks || []).map((p) => ({ p, f: findItem(p.date, p.id) })).filter((o) => o.f);
+  return `<section class="t-weekly c0">
+    <div class="kick">週の読み物 · ${mdW(w.from)}〜${mdW(w.to)}</div>
+    <h2 class="lhead">${esc(w.title || "今週の3本")}</h2>
+    ${w.trend ? `<p class="ldek">${esc(w.trend)}</p>` : ""}
+    <div class="rows">${picks.map(({ p, f }) => rowHtml(f.issue, f.item, { tag: `${mdW(p.date)} · 約${minsOf(f.item)}分${photoBy(f.item)}`, dek: p.reason, full: true })).join("")}</div>
+  </section>`;
 }
 
 /* ══ 記事シート（URL駆動・dialog・液体モーションV2） ══ */
@@ -592,45 +519,45 @@ let returnFocusEl = null;
 
 // 記事の中身（絵・本文・編集部の読み・うちでやるなら・元記事・ひとこと）。記事シートと、今日画面の「今日の1本」の両方が使う
 function articleBody(found) {
-  const { issue, item, type, color } = found;
+  const { issue, item, type } = found;
   const on = issue.date >= MARKS_FROM;
   let body = "";
-  if (type === "deep") body += `<div class="sheet-art ${color}">${artFor(issue, item)}</div>`;
+  if (type === "deep") body += `<div class="sheet-art">${artFor(issue, item)}</div>`;
   // 映像は「読む動画」（2026-11-23）: 本文が主役。サムネは小さく添え、根拠は末尾に置く
   if (type === "video") {
     body += `<div class="vsrc"><img src="https://i.ytimg.com/vi/${esc(item.videoId)}/hqdefault.jpg" alt="" onerror="this.remove()">
-      <span>${esc(item.channel)}<br>${fmtViews(item.views)}（収集時点） · 公開 ${esc(item.publishedAt || "")}</span></div>`;
+      <span>${item.publishedAt ? `公開 ${esc(item.publishedAt)}<br>` : ""}${fmtViews(item.views)}${item.views == null ? "" : "（収集時点）"}</span></div>`;
   }
-  if (item.titleJa && item.title) body += `<p class="orig">${esc(item.title)}</p>`;
   body += `<div class="prose">${rich(type === "log" ? item.note : (item.summary || item.note), on, item)}</div>`;
   // 編集部の読み（why）は、記事の最後の一節として続けて出す（2026-11-23: 「なぜ面白いか」「仮説」の札は面白くない、と本人）。
   // whyHead（その一節の小見出し）がある号は札なしで本文に続け、無い古い号は「読みどころ」の札を付ける
   if (type === "deep" && item.why) body += item.whyHead
     ? `<div class="prose tail"><h4>${esc(item.whyHead)}</h4>${rich(item.why, on)}</div>`
     : `<span class="lb">読みどころ</span><div class="prose">${rich(item.why, on)}</div>`;
-  if (item.apply) body += `<span class="lb">うちでやるなら</span><div class="apply ${color}">${inlineMarks(item.apply, on)}</div>`;
+  if (item.apply) body += `<span class="lb">うちでやるなら</span><div class="apply">${inlineMarks(item.apply, on)}</div>`;
   if (type === "video" && item.basis) body += `<div class="basis">${esc(item.basis)}</div>`;
-  body += `<a class="src-link" href="${esc(item.url)}" target="_blank" rel="noopener" onclick="trackSrc('${esc(issue.date)}','${esc(item.id)}')">${type === "video" ? "YouTubeで観る" : "元記事を読む"} ↗</a><i class="end-mark"></i>`;
+  body += `<a class="src-link" href="${esc(item.url)}" target="_blank" rel="noopener" onclick="trackSrc('${esc(issue.date)}','${esc(item.id)}')">${type === "video" ? "YouTubeで観る" : "元記事を読む"} ↗</a>${item.titleJa && item.title ? `<p class="orig">${esc(item.title)}</p>` : ""}<i class="end-mark"></i>`;
   body += commentBox(issue.date, item.id, "この記事へのひとこと");
   return body;
 }
 
-function sheetHtml(found) {
-  const { item, type, color } = found;
-  const tagLine = type === "deep" ? `深掘り · ${esc(item.genre)} · ${esc(item.source)}`
-    : type === "log" ? `短信 · ${esc(item.genre)} · ${esc(item.source)}`
-    : `映像 · ${esc(item.genre)} · ${esc(item.channel)}`;
-  const body = articleBody(found), dek = dekOf(item);
-  return `<div class="sheet-inner">
-    <div class="sheet-head ${color}">
-      <div class="hwrap">
-        <div><span class="tag">${tagLine} · 約${minsOf(item)}分</span><h2>${esc(headOf(item))}</h2>${dek ? `<p class="dek">${esc(dek)}</p>` : ""}</div>
-        <button class="close" onclick="requestCloseSheet()" aria-label="閉じる">×</button>
-      </div>
-    </div>
-    <div class="sheet-body"><div class="bwrap ${color}">${body}</div></div>
-  </div>`;
+// 記事の頭（題→添え書き→出どころ）。今日の1本・記事シート・過去の号の1本目が同じ形で使う
+function headHtml({ item, type }, label) {
+  const head = headOf(item), dek = dekOf(item);
+  return `<div class="kick">${label} · ${esc(item.genre)}</div>
+    <h2 class="lhead${head.length > 40 ? " long" : ""}">${esc(head)}</h2>
+    ${dek ? `<p class="ldek">${esc(dek)}</p>` : ""}
+    <div class="lby">${esc(item.source || item.channel || "")}の${type === "video" ? "動画" : "記事"}から · 約${minsOf(item)}分</div>`;
 }
+const articleHtml = (found, today = false) => `<article class="lead ${found.color}">
+    ${headHtml(found, today ? "今日の1本" : kindOf(found.issue, found.item))}
+    ${articleBody(found)}
+  </article>`;
+
+const sheetHtml = (found) => `<div class="sheet-inner">
+    <button class="close" onclick="requestCloseSheet()" aria-label="閉じる">×</button>
+    ${articleHtml(found)}
+  </div>`;
 
 function syncSheet() {
   const key = state.item && state.date ? `${state.date}/${state.item}` : null;
@@ -704,7 +631,7 @@ window.trackSrc = (date, id) => track("s", findItem(date, id));
 let leadObs = null;
 function watchLead(found) {
   leadObs?.disconnect(); leadObs = null;
-  const box = document.querySelector(".lead");
+  const box = document.querySelector("#main .lead");
   if (!found || !box || !("IntersectionObserver" in window)) return;
   const start = box.querySelector(".prose h4, .prose p:nth-of-type(3)") || box.querySelector(".prose"), end = box.querySelector(".end-mark"), shown = Date.now();
   leadObs = new IntersectionObserver((es) => {
