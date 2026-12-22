@@ -346,6 +346,8 @@ footer{margin-top:24px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 
 /* 読み残しから、次の1本 */
 .t-next{flex-direction:row;align-items:center;gap:14px;padding:12px;background:#fff;border-radius:22px;}
+.t-next .th,.t-row .th{position:relative;}
+.th .ph{position:absolute;inset:0;z-index:1;}
 .t-next .th{flex:none;width:92px;aspect-ratio:1;border-radius:16px;overflow:hidden;background:var(--card);}
 .t-next .th img,.t-row .th img{width:100%;height:100%;object-fit:cover;display:block;}
 .t-next .body{display:flex;flex-direction:column;min-width:0;}
@@ -359,7 +361,7 @@ footer{margin-top:24px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .t-row .body{display:flex;flex-direction:column;flex:1;min-width:0;}
 .t-row .tag{color:var(--sub);letter-spacing:.04em;}
 .t-row h3{font-size:var(--fs-body);font-weight:700;line-height:1.6;}
-.t-row .th{flex:none;width:56px;height:56px;border-radius:14px;overflow:hidden;background:var(--card);}
+.t-row .th{flex:none;width:72px;height:72px;border-radius:14px;overflow:hidden;background:var(--card);}
 
 /* ナビは下に浮かせる（親指の届く所。ガラスの帯） */
 .wrap{padding-bottom:calc(112px + env(safe-area-inset-bottom));}
@@ -369,3 +371,6 @@ footer{margin-top:24px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
   box-shadow:0 8px 28px rgba(27,29,34,.18),inset 0 0 0 1px rgba(255,255,255,.7);}
 .app-nav button{flex:none;min-width:88px;background:none;border:0;}
 .app-nav button[aria-current="page"]{background:var(--ink);color:#fff;}
+.new-issue{position:fixed;z-index:20;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);min-height:44px;padding:0 22px;
+  border:0;border-radius:999px;background:var(--ink);color:#fff;font:inherit;font-size:var(--fs-sub);font-weight:700;white-space:nowrap;box-shadow:0 8px 28px rgba(27,29,34,.28);}
+.new-issue[hidden]{display:none;}

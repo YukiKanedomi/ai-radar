@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // AI活用レーダー 候補収集スクリプト
-// 6源（Reddit / Hacker News / Zenn / Qiita / GitHub / YouTube）＋YouTube検索発見から候補を集め、
+// 8源（Hacker News / Zenn / Qiita / note / はてなブックマーク / DEV / GitHub / YouTube）＋YouTube検索発見から候補を集め、
 // scripts/out/candidates-YYYY-MM-DD.json に保存する。外部依存なし（Node 18+ fetch）。
-// Reddit の本文・コメントは scripts/reddit-post.mjs、YouTube の字幕は scripts/yt-transcript.mjs で選定時に読む。
+// YouTube の字幕は scripts/yt-transcript.mjs で選定時に読む。
+// Reddit は 2026-12-22 に外した（11月下旬からフィードが 404/429 を返し、候補がほぼ0本だった。無理に取りに行かない）。
 
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,9 +14,12 @@ const UA = { "User-Agent": "ai-radar/1.0 (personal news digest; contact: github.
 const today = new Date();
 const ymd = (d) => d.toISOString().slice(0, 10);
 
-const REDDIT_SUBS = ["ClaudeAI", "ChatGPTCoding", "AI_Agents", "StableDiffusion"];
 const ZENN_TOPICS = ["ai", "claudecode", "%E7%94%9F%E6%88%90ai", "%E5%80%8B%E4%BA%BA%E9%96%8B%E7%99%BA"]; // 生成ai / 個人開発（作ってみた系の供給源・2026-08-09追加）
 const QIITA_QUERIES = ["tag:生成AI", "tag:ClaudeCode", "tag:個人開発 tag:生成AI"]; // AND検索可（2026-08-09 実測済み）
+// note のタグ（2026-12-22 追加。暮らし・手作り・非エンジニアの体験談が多い）。broad=AI 以外の記事も流れるタグは、題か冒頭に AI の語がある物だけ通す
+const NOTE_TAGS = [{ t: "AIで作ってみた" }, { t: "ClaudeCode" }, { t: "バイブコーディング" }, { t: "電子工作", broad: true }, { t: "3Dプリンター", broad: true }, { t: "個人開発", broad: true }];
+const HATENA_QUERIES = ["Claude Code", "AI 作った", "Codex"]; // 3人以上がブックマークした記事の題を引く
+const DEV_TAGS = ["ai", "showdev"];
 // YouTube: チャンネルRSS方式（キー不要）。ID実在とRSS疎通は2026-07-18 / 2026-09-12 に検証済み。
 // 追加時は動画の watch ページHTMLから "channelId":"UC..." を取り（@handle ページは取れないことがある）、
 // feeds/videos.xml でチャンネル名と最新動画を必ず目視確認する（ハンドル推測は別チャンネルを掴む事故あり）。
@@ -68,28 +72,8 @@ async function tget(url) {
   return res.text();
 }
 
-// --- Reddit: 各subの過去24hトップ（JSON APIは403のためRSS経路・ブラウザUA必須） ---
 const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function reddit() {
-  const out = [];
-  let first = true;
-  for (const sub of REDDIT_SUBS) {
-    try {
-      if (!first) await sleep(12000); // レート制限対策: sub間は12秒空ける
-      first = false;
-      let res = await fetch(`https://www.reddit.com/r/${sub}/top.rss?t=day&limit=15`, { headers: { "User-Agent": BROWSER_UA } });
-      if (res.status === 429) { await sleep(30000); res = await fetch(`https://www.reddit.com/r/${sub}/top.rss?t=day&limit=15`, { headers: { "User-Agent": BROWSER_UA } }); }
-      if (!res.ok) throw new Error(`${res.status}`);
-      const xml = await res.text();
-      for (const item of parseRss(xml, `Reddit r/${sub}`)) {
-        // RSSにはスコアが無い。本文HTMLを素朴にテキスト化して冒頭を残す
-        out.push({ ...item, discussUrl: item.url });
-      }
-    } catch (e) { console.error(`[reddit:${sub}] ${e.message}`); }
-  }
-  return out;
-}
 
 // --- Hacker News (Algolia): 過去24hの高得点ストーリー ---
 async function hackernews() {
@@ -119,7 +103,7 @@ async function hackernews() {
 // --- Zenn: トピックフィード(RSS) ---
 function parseRss(xml, sourceName) {
   const items = [];
-  const blocks = xml.match(/<item>[\s\S]*?<\/item>|<entry>[\s\S]*?<\/entry>/g) || [];
+  const blocks = xml.match(/<item[ >][\s\S]*?<\/item>|<entry>[\s\S]*?<\/entry>/g) || [];
   for (const b of blocks) {
     const pick = (tag) => {
       const m = b.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
@@ -134,7 +118,7 @@ function parseRss(xml, sourceName) {
       url,
       score: null,
       comments: null,
-      publishedAt: pick("pubDate") || pick("published") || "",
+      publishedAt: pick("pubDate") || pick("published") || pick("dc:date") || "",
       excerpt: (pick("description") || pick("content")).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
     });
   }
@@ -151,6 +135,48 @@ async function zenn() {
   // 48h以内のみ
   const cutoff = Date.now() - 48 * 3600 * 1000;
   return out.filter((i) => !i.publishedAt || new Date(i.publishedAt).getTime() > cutoff);
+}
+
+// --- note / はてなブックマーク / DEV（2026-12-22 追加。どれも公開フィード・公開API・キー不要） ---
+const unent = (s) => s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const tidy = (i) => ({ ...i, title: unent(i.title), excerpt: unent(i.excerpt) });
+const within = (hours) => (i) => new Date(i.publishedAt).getTime() > Date.now() - hours * 3600 * 1000;
+const NOISE_TITLE = /完全ガイド|完全解説|徹底解説|\d+選|初心者向け|入門|始め方|保存版|講座|セミナー|副業|稼ぐ|稼げ|月収|収益化|速報|%OFF|ニュース/;
+async function note() {
+  const out = [];
+  for (const { t, broad } of NOTE_TAGS) {
+    try {
+      const items = parseRss(await tget(`https://note.com/hashtag/${encodeURIComponent(t)}/rss`), "note").map(tidy);
+      out.push(...items.filter((i) => !NOISE_TITLE.test(i.title) && (!broad || AI_TITLE.test(i.title + i.excerpt))));
+    } catch (e) { console.error(`[note:${t}] ${e.message}`); }
+    await sleep(1000);
+  }
+  return out.filter(within(48));
+}
+async function hatena() {
+  const out = [];
+  for (const [n, q] of HATENA_QUERIES.entries()) {
+    try {
+      if (n) await sleep(5000); // robots.txt の Crawl-delay: 5
+      const xml = await tget(`https://b.hatena.ne.jp/q/${encodeURIComponent(q)}?mode=rss&target=title&sort=recent&users=3`);
+      out.push(...parseRss(xml, "はてなブックマーク").map(tidy));
+    } catch (e) { console.error(`[hatena:${q}] ${e.message}`); }
+  }
+  // ほかの源で直接取っている場所は除く
+  return out.filter((i) => within(72)(i) && !/\/\/(www\.)?(zenn\.dev|qiita\.com|note\.com|github\.com|youtube\.com)\//.test(i.url) && !NOISE_TITLE.test(i.title));
+}
+async function devto() {
+  const out = [];
+  for (const t of DEV_TAGS) {
+    try {
+      for (const a of await jget(`https://dev.to/api/articles?tag=${t}&top=2&per_page=15`)) {
+        if (a.public_reactions_count < 10) continue;
+        out.push({ source: "DEV", title: a.title, url: a.url, score: a.public_reactions_count, comments: a.comments_count, publishedAt: a.published_at, excerpt: a.description || "" });
+      }
+    } catch (e) { console.error(`[dev:${t}] ${e.message}`); }
+  }
+  return out;
 }
 
 // --- Qiita: タグ別新着（公開API・認証なし60req/h） ---
@@ -318,7 +344,7 @@ async function youtubeSearch() {
 }
 
 // --- main ---
-const results = await Promise.all([reddit(), hackernews(), zenn(), qiita(), github(), youtube(), youtubeSearch()]);
+const results = await Promise.all([hackernews(), zenn(), qiita(), note(), hatena(), devto(), github(), youtube(), youtubeSearch()]);
 let all = results.flat();
 
 // URL重複除去
@@ -337,6 +363,20 @@ const outPath = join(outDir, `candidates-${ymd(today)}.json`);
 writeFileSync(outPath, JSON.stringify({ collectedAt: today.toISOString(), count: all.length, items: all }, null, 1));
 
 const bySource = {};
-for (const i of all) bySource[i.source.split(" ")[0]] = (bySource[i.source.split(" ")[0]] || 0) + 1;
+for (const i of all) bySource[i.source] = (bySource[i.source] || 0) + 1;
 console.log(`candidates: ${all.length}件 → ${outPath}`);
 console.log(Object.entries(bySource).map(([k, v]) => `${k}: ${v}`).join(" / "));
+
+// --- 止まった収集源の見張り（2026-12-22）: Reddit が1か月0本だったのに、だれも気づかなかった。
+// 3日続けて0本の源を data/status.json に書く（画面が本人の端末にだけ出す）。run-daily.ps1 は3日目に job-alerts.md へも1行書く
+const SOURCES = ["Hacker News", "Zenn", "Qiita", "note", "はてなブックマーク", "DEV", "GitHub", "YouTube"];
+const files = readdirSync(outDir).filter((f) => /^candidates-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse();
+const days = files.map((f) => new Set(JSON.parse(readFileSync(join(outDir, f), "utf8")).items.map((i) => i.source)));
+const silent = [];
+for (const s of SOURCES) {
+  let n = 0;
+  while (n < days.length && !days[n].has(s)) n++;
+  if (n >= 3 && n < days.length) silent.push({ source: s, days: n }); // 一度も取れていない源（足したばかり）は数えない
+}
+writeFileSync(join(__dirname, "..", "data", "status.json"), JSON.stringify({ checkedAt: today.toISOString(), silent }, null, 1) + "\n");
+if (silent.length) console.log(`注意: ${silent.map((s) => `${s.source} が${s.days}日続けて0本`).join(" / ")}`);

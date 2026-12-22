@@ -102,6 +102,12 @@ try {
     }
     if ($attempt -eq 1) { Log "FAILED: $reason -> retry in 10 min"; Start-Sleep -Seconds 600 }
   }
+  # 2026-12-22: Reddit returned nothing for a month and nobody noticed. collect.mjs lists sources with
+  #   3+ empty days in data/status.json; add one alert line on day 3 and then once a week.
+  try {
+    $st = Get-Content -Raw -Encoding UTF8 (Join-Path $repo 'data\status.json') | ConvertFrom-Json
+    foreach ($s in $st.silent) { if ($s.days -eq 3 -or $s.days % 7 -eq 0) { Alert 'source' "no candidates from $($s.source) for $($s.days) days (scripts/collect.mjs)" } }
+  } catch { Log "status check failed: $($_.Exception.Message)" }
   if ($exitCode -eq 0 -and -not (Confirm-Published $today)) {
     $exitCode = 5; $reason = "issue $today is written but the public site does not show it (push or Pages deploy failed; see gh run list)"
   }
