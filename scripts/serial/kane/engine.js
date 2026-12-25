@@ -173,9 +173,10 @@ K.redraw=()=>{ const {b,W,H,ground:y,scene:s}=K;let seed=7;const rnd=()=>(seed=s
 const heap=k=>3.4+1.5*Math.sin(k*1.7)+1.2*Math.sin(k*.6+2),cap=Array.from({length:36},(_,k)=>heap(k)),rope=(c,x0,y0,x1,y1,w)=>{const l=Math.hypot(x1-x0,y1-y0);c.save();c.translate(x0,y0);c.rotate(Math.atan2(y1-y0,x1-x0));c.fillStyle="#54422c";c.fillRect(0,-w/2,l,w);
   c.strokeStyle="#ab8c5e";c.lineWidth=w*.3;c.beginPath();for(let s=w*.2;s<l-w*.6;s+=w*.66){c.moveTo(s,w*.46);c.lineTo(s+w*.55,-w*.46);}c.stroke();c.restore();};
 const away=(c,fn)=>{const z=K.zoom;c.save();c.translate(K.W*.4*(1-z),K.ground*(1-z));c.scale(z,z);fn();c.restore();}; // はなれて見るときは、小さく描く
-function hang(m){ if(!K.show.beam)return;const {W,H,beam:{y,h}}=K,z=1-K.zoom,x0=-W*.16,x1=W*1.16;
+const tip=()=>K.size>1?.14*K.grow:0; // 大きい鐘は丸太も右へ寄るので、横木と右の柱を、縄のある所までのばす
+function hang(m){ if(!K.show.beam)return;const {W,H,beam:{y,h}}=K,z=1-K.zoom,x0=-W*.16,x1=W*(1.16+tip());
   if(z>.01){ // はなれると、鐘つき堂が見えてくる
-    m.globalAlpha=clamp(z*5,0,1);m.fillStyle="#0d1018";for(const x of[-W*.10,W*1.05])m.fillRect(x,y,W*.05,K.ground-y+4);
+    m.globalAlpha=clamp(z*5,0,1);m.fillStyle="#0d1018";for(const x of[-W*.10,W*(1.05+tip())])m.fillRect(x,y,W*.05,K.ground-y+4);
     for(const [c,a,u,v] of[["#aab4cc",.2,.285,.10],["#0a0d15",.22,.215,.06]]){m.fillStyle=c;m.beginPath();m.moveTo(-W*.38,y-6);m.quadraticCurveTo(W*(a-.18),y-H*v,W*a,y-H*u);m.lineTo(W*(1-a),y-H*u);m.quadraticCurveTo(W*(1.18-a),y-H*v,W*1.38,y-6);m.fill();}
     m.globalAlpha=1; }
   m.fillStyle=shade(m,0,y,0,y+h,["#2b2420","#15121a","#090a11"]);m.fillRect(x0,y,x1-x0,h);m.fillStyle=shade(m,0,0,W*.7,0,["rgba(255,164,82,.20)","rgba(255,164,82,0)"]);m.fillRect(x0,y,W,h);
@@ -191,7 +192,7 @@ function flakes(c,near,dt,t){ if(thin<.02)return;c.fillStyle="#fff";snow.forEach
   c.globalAlpha=(near?s.r<3?.62:.2:.42)*Math.min(1,thin*2.5);c.beginPath();c.arc(s.x*K.W,s.y*K.H,s.r,0,TAU);c.fill();});c.globalAlpha=1; }
 function drops(c,dt){ c.fillStyle="#f4f6ff";puffs=puffs.filter(p=>p.l>0);for(const p of puffs){p.vy+=420*K.zoom*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt*.9;c.globalAlpha=clamp(p.l,0,1);c.beginPath();c.arc(p.x,p.y,p.r,0,TAU);c.fill();}c.globalAlpha=1; }
 function shakeOff(p,x,y){ const z=K.zoom,add=(x,y,vx,vy,r,l)=>puffs.push({x,y,vx:vx*z,vy:vy*z,r:r*(.3+.7*z),l}),R=Math.random; // 梁の雪が落ちる。当たった所からも散る
-  if(K.show.beam)for(let k=0,n=(14+46*p)*clamp(cap.reduce((a,b)=>a+b)/110,.3,1);k<n;k++){const q=Math.floor(R()*36);cap[q]*=.72;add(mix(K.W*.4,(q/35*1.32-.16)*K.W,z),mix(K.ground,K.beam.y,z),(R()-.5)*30,R()*40,.8+R()*2.2,1+R()*.4);}
+  if(K.show.beam)for(let k=0,n=(14+46*p)*clamp(cap.reduce((a,b)=>a+b)/110,.3,1);k<n;k++){const q=Math.floor(R()*36);cap[q]*=.72;add(mix(K.W*.4,(q/35*(1.32+tip())-.16)*K.W,z),mix(K.ground,K.beam.y,z),(R()-.5)*30,R()*40,.8+R()*2.2,1+R()*.4);}
   for(let k=0;k<9*p;k++)add(x,y,20+R()*120,-40-R()*130,.6+R()*1.2,.8);puffs=puffs.slice(-170); }
 /* 音の線: 波の細かさ=音の高さ、線の長さ=音の残り方。e は撞いてからの秒 */
 K.line=(c,{modes,p=1,e=99,x=24,y=K.H-58,w=K.W-48,h=20,hard=0,color="241,180,92"})=>{ const v=env(modes,hard),vol=.45+.55*p;let n=STEP;while(n>0&&v.E[n]*vol<.02)n--;const all=Math.max(1,w*n/STEP),to=Math.min(all,w*e/SPAN),k=clamp(.5*v.lo/112,.16,1.15);if(!(to>1))return;

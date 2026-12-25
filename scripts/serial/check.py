@@ -22,11 +22,11 @@ for _ in range(300):
     except OSError: time.sleep(1)
 else: print(json.dumps({"ok": False, "broken": True, "bad": ["検査の順番が5分回ってこなかった"]}, ensure_ascii=False)); sys.exit(1)
 wait = time.time() - t0; pid = None
-def hang():  # 作品に終わらない繰り返しがあると、画面が返事をしなくなる。4分で見切って、自分のブラウザだけを止める
+def hang():  # 作品に終わらない繰り返しがあると、画面が返事をしなくなる。5分半で見切って（ふだんは2分前後。PC が混んだ日の早とちりを防ぐ）、自分のブラウザだけを止める
     print(json.dumps({"ok": False, "bad": bad + ["画面が固まって返事をしない（終わらない while など）"]}, ensure_ascii=False), flush=True)
     if pid: subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
     os._exit(1)
-dog = threading.Timer(240, hang); dog.daemon = True; dog.start()
+dog = threading.Timer(330, hang); dog.daemon = True; dog.start()
 
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -76,7 +76,9 @@ with sync_playwright() as p:
             f = open_at(390, 540); f.evaluate("window.__poster&&window.__poster()"); g.wait_for_timeout(900)
             g.screenshot(path=A.poster, type="jpeg", quality=82, clip={"x": 0, "y": 52, "width": 390, "height": 488}); raise StopIteration
         # 1. ふつうの大きさで、最初から最後まで
-        f = open_at(390, 740, A.keep); g.screenshot(path=str(out / "0.png")); bad += [f"390: {x}" for x in f.evaluate(TEXT)]
+        f = open_at(390, 740, A.keep); g.screenshot(path=str(out / "0.png"))
+        if bad and "ready が来ない" in bad[-1]: bad += ["赤字 " + x for x in dict.fromkeys(f.evaluate("window.__m.err"))]; raise StopIteration  # 始まらない物は、先を調べても同じ
+        bad += [f"390: {x}" for x in f.evaluate(TEXT)]
         s0 = json.dumps(f.evaluate("window.__state()")); took = bot(g, f, True); g.wait_for_timeout(700); g.screenshot(path=str(out / "4.png"))
         state = f.evaluate("window.__state()"); m = f.evaluate("window.__m"); sounds = m["snd"]; raf = sorted(m["raf"]); fps = round(raf[len(raf) // 2], 1) if raf else None
         if json.dumps(state) == s0: bad.append("実演しても様子（__state）が変わらない")

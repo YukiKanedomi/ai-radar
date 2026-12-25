@@ -221,14 +221,15 @@ ${a.text}
 }
 // 次の作品の候補3つ（この PC の中だけ。git に入れない）。先に手で置いておいてもよい。選ばれなかった物は、次に選ぶときにもう一度出る
 //   img（serial/next/ の絵）が3つともあれば、札に絵が付く。work があれば、筋と第1回（scripts/serial/<作品>/）はもう出来ている
-const NEXT = "scripts/serial/next.json"; let picked = "";
+const NEXT = "scripts/serial/next.json"; let picked = "", hopes = ""; // hopes: 次の作品への思いつき。筋と第1回がもうある候補のとき、第1回に足す
 const nextList = () => { try { return JSON.parse(read(NEXT) || "[]"); } catch { return []; } };
 async function newWork(index) {
   const last = index.works.at(-1), say = (await letters()).say.filter((o) => o.slug === last.slug && o.n >= last.total - 1);
   let list = nextList(); if (!list.length) list = await ideas(index);
-  const pick = say.filter((o) => o.k.startsWith("tsugi")).at(-1), idea = list.find((x) => x.k === pick?.k) || list[0]; if (!idea) return null;
-  picked = idea.k; if (idea.work && existsSync(`scripts/serial/${idea.work.slug}/plan.json`)) return { ...idea.work, start: TODAY, total: 7, seed: idea.seed || null, eps: [] };
-  const hope = await gist(say.filter((o) => o.say).map((o) => o.say).join("\n"), "次の作品をどんな物にしてほしいか"), seed = idea.seed && (await articles()).find(idea.seed);
+  const pick = say.filter((o) => o.k.startsWith("tsugi")).at(-1), all = say.filter((o) => o.say).map((o) => o.say).join("\n"), hope = await gist(all, "次の作品をどんな物にしてほしいか");
+  const idea = list.find((x) => x.k === pick?.k) || (hope ? { k: "", t: hope, kind: "読む人の思いつき", idea: "" } : list[0]); if (!idea) return null; // 札を選ばずに思いつきだけ書いてあれば、それを次の作品にする
+  picked = idea.k; if (idea.work && existsSync(`scripts/serial/${idea.work.slug}/plan.json`)) { hopes = hope ? all : ""; return { ...idea.work, start: TODAY, total: 7, seed: idea.seed || null, eps: [] }; }
+  const seed = idea.seed && (await articles()).find(idea.seed);
   const good = (j) => j && /^[a-z]{3,10}$/.test(j.slug || "") && !index.works.some((x) => x.slug === j.slug) && /^#[0-9a-f]{6}$/i.test(j.bg || "") && [1, 2, 3, 4, 5, 6, 7].every((k) => j.eps?.[k]?.touch && j.eps[k].happens && j.eps[k].next)
     && [1, 2, 3, 4, 5].every((k) => j.eps[k].orders?.length === 3 && j.eps[k].orders.every((o) => /^[a-z]{2,10}$/.test(o.k || "") && !o.k.startsWith("tsugi") && o.t)) && new Set([1, 2, 3, 4, 5].flatMap((k) => j.eps[k].orders.map((o) => o.k))).size === 15;
   let j = null;
@@ -252,7 +253,7 @@ ${read("scripts/serial/kimari.md")}
   const d = `scripts/serial/${j.slug}`; mkdirSync(d, { recursive: true });
   writeFileSync(`${d}/plan.json`, JSON.stringify(j.eps, null, 1) + "\n");
   writeFileSync(`${d}/suji.md`, `# 「${j.title}」の筋（全7回・${TODAY} から）\n\n${j.story}\n\n${[1, 2, 3, 4, 5, 6, 7].map((k) => `${k}. **${j.eps[k].touch}** — ${j.eps[k].happens}（引き: ${j.eps[k].next}${j.eps[k].orders?.length ? `／注文: ${j.eps[k].orders.map((o) => `${o.k}=${o.t}`).join("、")}` : ""}）`).join("\n")}\n`);
-  return { slug: j.slug, title: String(j.title).slice(0, 24), kind: j.kind || "", start: TODAY, total: 7, bg: j.bg, seed: idea.seed, eps: [] };
+  return { slug: j.slug, title: String(j.title).slice(0, 24), kind: j.kind || "", start: TODAY, total: 7, bg: j.bg, seed: idea.seed || null, eps: [] };
 }
 
 /* ── 公開 ── */
@@ -298,7 +299,7 @@ if (!n) {
 const home = `scripts/serial/${w.slug}`, prevN = DRY ? n - 1 : w.eps.filter((e) => e.n < n).at(-1)?.n || 0; // 前の回＝実際に出た最後の回
 const plans = JSON.parse(readFileSync(`${home}/plan.json`, "utf8")), plan = plans[n], prevPlan = plans[prevN], dir = `scripts/out/yoru/${TODAY}-${w.slug}-${pad(n)}${DRY ? "-dry" : ""}`, KEEP = `scripts/out/yoru/keep-${w.slug}.json`;
 mkdirSync(dir, { recursive: true });
-const { list, words } = await ordersFor(w, n), said = await gist(words), wish = said || "", stock = read(`${home}/${pad(n)}.src.html`);
+const { list, words = hopes } = fresh ? { list: [] } : await ordersFor(w, n), said = await gist(words), wish = said || "", stock = read(`${home}/${pad(n)}.src.html`);
 log(`「${w.title}」第${n}回。取り置き${stock ? "あり" : "なし"}・注文${list.length}つ・一言${words ? (wish ? "あり" : "あり（作品への頼みごとは無し）") : "なし"}・残り${Math.round(leftSec() / 60)}分`);
 const args = ["--orders", JSON.stringify(list), "--keep", read(KEEP) || "{}"]; // keep は、前の回の検査で実演が残した物（本人の物ではない）
 // 一言の言葉がそのまま入っていないか。8字つづけて同じで、もとの資料に無ければ、写したと見る
@@ -341,6 +342,7 @@ if (!best?.html || wish) {
   }
   best = cur?.html && !(kept && (cur.ng.length || !cur.seen)) ? cur : kept; // 取り置きがある日は、直す所が残った版や、だれも見ていない版とは入れかえない
 }
+if (!best?.html) { const spare = read(`${home}/${pad(n)}.yobi.src.html`); if (spare) best = await test(spare, "予備"); } // 書けなかった日のために、練習で出来の良かった物を置いておける
 if (!best?.html) quit(1, `第${n}回は休載（検査に通る物ができなかった）`);
 if (n === w.total - 1) { let next = nextList(); if (next.length < 3) next = [...next, ...await ideas(index, next)].slice(0, 3); next = next.map((x, i) => ({ ...x, k: `tsugi${i + 1}` })); if (next.length) { plan.orders = next; plan.ask = "次の作品は、どれにしますか。"; if (!DRY) writeFileSync(NEXT, JSON.stringify(next, null, 1) + "\n"); log("次の作品の候補: " + next.map((x) => x.t).join("／")); } }
 writeFileSync(`${dir}/best.src.html`, best.src); writeFileSync(`${dir}/best.html`, best.html);

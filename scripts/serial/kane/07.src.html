@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>大晦日までに、鐘をひとつ 第7回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第7回（大晦日）: 107回が鳴って、あと1回は、読む人の手で。
+   1回鳴るごとに、雪の道の灯りが1つともる。道は鐘から山のいただきへ続き、108こめの灯りだけが無い。それが、初日の出。
+   けいこ（12月のうち）…1分の早回し。空が白むところまで ／ 本番（31日の23時45分から）…端末の時計どおりに鳴る ／ 年が明けてから…早回し。日の出まで
+   流れ ph: wait → run（早回し）か live（本番）→ hush（0時を待つ静けさ）→ last（最後の1回）→ dawn（夜が明ける）→ free（そのあとも撞ける） */
+const {clamp,mix,ease}=K, N=107, GAP=900/N, LONG=18; // GAP: 本番で、次の1回までの秒 ／ LONG: 最後の1回の音の長さ（秒）
+const FAR=matchMedia("(prefers-reduced-motion:reduce)").matches?.7:.34; // いちばんはなれて見るときの、鐘の大きさ（倍）
+const lerp=(a,b,t)=>a.map((v,k)=>mix(v,b[k],t)), rgb=c=>c[0]==="#"?[1,3,5].map(k=>parseInt(c.slice(k,k+2),16)):c.match(/[\d.]+/g).slice(0,3).map(Number), hex=a=>"#"+a.map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,"0")).join(""); // 注文の絵が色を混ぜるので、色は #rrggbb で渡す
+
+/* ── 時計。検査では window.__clock を、開いたときの時刻として使う ── */
+let ck=null,ckAt=0;
+const clock=()=>{const c=window.__clock;if(!Number.isFinite(c))return Date.now();if(c!==ck){ck=c;ckAt=performance.now();}return c+performance.now()-ckAt;};
+const date=()=>{const d=new Date(clock());return(d.getMonth()+1)*100+d.getDate();}, dec=()=>date()>1200;
+function since(){ // 大晦日の23時45分から何秒たったか（前なら負の数）。年が明けて30秒までは、最後の1回が待っている
+  const d=new Date(clock()),s=d.getHours()*3600+d.getMinutes()*60+d.getSeconds()+d.getMilliseconds()/1000,t=date();return t===1231?s-85500:t===101&&s<30?900+s:-1e9; }
+const T=[0,0]; // 早回しで k 回めが鳴る秒。1回めは読む人の手。だんだん速くなり、おわりの7回は、もとの速さへもどっていく
+for(let k=2;k<=100;k++)T[k]=Math.log(1+(k-1)*.17)/.085; for(let k=101,d=T[100]-T[99];k<=N;k++)T[k]=T[k-1]+(d*=1.55);
+
+/* ── 灯りの道: はなれて見た絵の上で線を決め、奥ゆき u（鐘の所が0、奥が＋）を持たせて、近くで見たときの場所も出す ── */
+const PATH=[[-24,1.075],[6,1.10],[50,1.10],[95,1.05],[150,.97],[195,.86],[214,.75],[190,.655],[130,.59],[40,.53],[-50,.48],[-112,.42],[-128,.365],[-90,.325],[0,.29],[90,.262],[150,.235]], // 雪の上 [左右, 近さ]
+  CLIMB=[[22,58,12],[-34,46,16],[22,34,20],[-24,22,26],[13,11,32],[0,2,40]]; // 山をのぼる所 [左右, いただきから下へ, 奥ゆき]
+const lamp=Array.from({length:N+1},(_,k)=>({k,u:0,X:0,Y:0,x:0,y:0,s:0,at:1e18,hand:false,lag:k?.12+2.2*Math.pow((k-1)/(N-1),.9):0})), peak={x:0,y:0}; // at: ともる時刻 ／ lag: 音がとどくまでの秒
+let cx=0,hy=0,hz=1;
+function goalAt(){ const {W,H,ground:g,beam}=K,x=W*.86; // 道の終わりで、日がのぼる所: 山の線の上（式は engine.js・parts.js の景色と同じ）
+  if(K.has("yama"))return[W*.885,g-H*.296]; if(K.has("umi"))return[x,Math.max(g-H*.225,K.has("tsuki")?beam.y+beam.h+5+2*Math.min(W*.31,(g-beam.y)*.3)+H*.03:0)-H*.02];
+  return[x,g-H*.175+Math.sin(x*.011+1)*22+Math.sin(x*.0297+2)*8.8]; }
+function lay(){ const {W,H,ground:g}=K,a=W/390,b=H/688,z=.34,line=[],len=[0]; cx=W*.4;hz=H*.17;hy=g-hz;[peak.x,peak.y]=goalAt();const thin=K.has("yama")?.55:1;
+  const pts=[...PATH.map(([x,v])=>({x:cx+x*a,y:hy+hz*v,u:(1/v-1)/z})),...CLIMB.map(([x,y,u])=>({x:peak.x+x*a*thin,y:peak.y+y*b,u}))];
+  for(let k=0;k<pts.length-1;k++){const p=q=>pts[clamp(k+q,0,pts.length-1)];for(let s=0;s<14;s++){const t=s/14,c=e=>{const A=p(-1)[e],B=p(0)[e],C=p(1)[e],D=p(2)[e];return.5*(2*B+(C-A)*t+(2*A-5*B+4*C-D)*t*t+(3*B-A-3*C+D)*t*t*t);};line.push({x:c("x"),y:c("y"),u:mix(p(0).u,p(1).u,t)});}}
+  line.push(pts[pts.length-1]);for(let k=1;k<line.length;k++)len.push(len[k-1]+Math.hypot(line[k].x-line[k-1].x,line[k].y-line[k-1].y));
+  for(let k=1,q=0;k<=N;k++){const f=(k-1)/(N-1),s=len[len.length-1]*f*(1.22-.22*f);while(q<len.length-2&&len[q+1]<s)q++;const t=(s-len[q])/(len[q+1]-len[q]),A=line[q],B=line[q+1],l=lamp[k],u=mix(A.u,B.u,t),r=z*(1+u)/(1+z*u);
+    l.u=u;l.X=(mix(A.x,B.x,t)-cx)/r;l.Y=(mix(A.y,B.y,t)-hy-hz*(1-z)/(1+z*u))/r;} }
+function spread(){ const z=K.zoom;for(let k=1;k<=N;k++){const l=lamp[k],q=1+z*l.u,r=z*(1+l.u)/q;l.x=cx+l.X*r;l.y=hy+l.Y*r+hz*(1-z)/q;l.s=z/q*K.W/390;} }
+
+/* ── 音: 早回しの107回は、1回の音を重ねて、先に1本にしておく（鳴りつづける鐘と同じ足し算） ── */
+let ok=false,quiet=false,job=null,train=null,src=null,vol=null,low=null; // ok: 指がふれて、音を出してよい
+const play0=K.audio.play; K.audio.play=(m,o)=>{if(ok&&!quiet)play0(m,o);};
+function makeTrain(){ train=null;job=null;if(!ok||fast>1)return;const one=K.audio.render(K.modes(),{hard:K.log.hard}),c=K.audio.ctx;if(!one||!c)return;
+  const a=one.getChannelData(0),q=one.sampleRate>32000?2:1,sr=one.sampleRate/q,n=Math.ceil((T[N]+7)*sr),buf=c.createBuffer(1,n,sr),d=buf.getChannelData(0),L=Math.floor(a.length/q);let k=2;
+  job=()=>{ for(let z=0;z<5&&k<=N;z++,k++){const o=Math.round(T[k]*sr),e=Math.min(L,n-o),g=k<=100?.26*Math.pow((.5+.085*(k-1))/.585,.24):.44+.03*(k-101);for(let i=0;i<e;i++)d[o+i]+=a[i*q]*g;} if(k>N){train=buf;job=null;} }; }
+function playTrain(){ const c=K.audio.ctx;if(!train||src||!c||c.state!=="running")return;
+  if(!vol){vol=c.createGain();low=c.createBiquadFilter();low.type="lowpass";const p=c.createDynamicsCompressor();p.threshold.value=-9;p.knee.value=8;p.ratio.value=8;p.attack.value=.004;p.release.value=.16;low.connect(vol);vol.connect(p);p.connect(c.destination);}
+  src=c.createBufferSource();src.buffer=train;src.connect(low);vol.gain.cancelScheduledValues(0);vol.gain.setValueAtTime(0,c.currentTime);vol.gain.linearRampToValueAtTime(1.05,c.currentTime+.06);src.start(0,pt); }
+function stopTrain(s=.2){ if(!src)return;const c=K.audio.ctx;try{vol.gain.cancelScheduledValues(0);vol.gain.setTargetAtTime(0,c.currentTime,s);src.stop(c.currentTime+s*6);}catch(e){}src=null; }
+const long=()=>K.modes().map(m=>({...m,tau:m.tau*1.7})); // 最後の1回は、長く残す
+const ready=()=>{if(ok&&fast===1)K.audio.render(long(),{hard:K.log.hard,span:LONG});}; // 作るのに少しかかるので、何も動いていないときに先に作る
+function beatOf(l){ const f=Math.min(...l.map(m=>m.f)),[a,b]=l.filter(m=>m.f<f+6).sort((x,y)=>y.a-x.a);if(!b)return()=>1;const w=Math.PI*2*(b.f-a.f);return t=>Math.hypot(a.a+b.a*Math.cos(w*t),b.a*Math.sin(w*t))/(a.a+b.a);} // うなりの強弱
+
+/* ── 進みぐあい ── */
+let ph="",pt=0,n=0,hands=0,mode="",fast=1,done=new Set(); // pt: いまの場面に入ってからの秒 ／ n: 何回鳴ったか ／ hands: そのうち、読む人の手で
+let seam=-1,gleam=0,hold=0; // seam: おわりの線が出てからの秒 ／ gleam: そのあと、鐘が光る ／ hold: 最後の1回で、丸太を引いたぶん（0〜1）
+let holding=false,flying=0,touched=-1e9,struck=-1e9,L0=0,C0=0,waves=[],beat=()=>1;
+const once=(s,f)=>{if(pt>=s&&!done.has(s)){done.add(s);f();}}, left=()=>900-(L0+(clock()-C0)/1000), slow=()=>mode==="live"?1.25:1;
+const go=p=>{ph=p;pt=0;done.clear();enter[p]();};
+function light(k,hand,now){ const l=lamp[k];l.at=K.t+(now?0:l.lag*1000/fast);l.hand=hand; }
+function count(k,hand){ while(n<k){n++;light(n,hand&&n===k);} }
+function reset(){ stopTrain();job=null;n=hands=0;waves=[];seam=-1;K.hits=0;K.button();for(const l of lamp){l.at=1e18;l.hand=false;} }
+function words(){ const s=since(); if(!dec())return"大晦日の夜を、1分で。<br>丸太を引いて、はなす。";
+  return (s>-900?`本番まで、あと${s>-60?Math.ceil(-s)+"秒":Math.ceil(-s/60)+"分"}です。`:`本番は、${date()===1231?"今夜":"大晦日の"}23時45分から。`)+"<br>丸太を引くと、けいこです。"; }
+const FACTS=["除夜の鐘は、<br>108回撞くのが習わしです。","除夜は、古い年を除いて<br>新しい年を迎える夜です。","108は、人の煩悩の<br>数だといわれています。","煩悩（ぼんのう）とは、<br>心をなやませる働きのことです。","最後の1回だけ、年が<br>明けてから撞く寺があります。","撞き方は寺でちがい、<br>決まりはないそうです。","12か月と24の節気と<br>72の候で108、という説も。","知恩院の鐘は、約70トン。<br>僧侶17人で撞きます。","寺の鐘の余韻は、<br>1分近く続くそうです。","108のいわれは<br>いくつもあるそうです。","始まる時刻も寺でちがい、<br>夕方に撞く寺もあります。","鐘の上に並ぶ粒は「乳」。<br>108個ある鐘も多いそうです。","23時45分ごろから<br>撞きはじめる寺もあります。"]; // jijitsu.md の5と1-6にある文だけ
+function tell(hand){ // 本番のあいだの言葉。1回鳴るごとに見直す
+  if(hand)return K.say(`${n}回めは、あなたの手で。${hands===1?"<br>その灯りだけ、明るく残ります。":""}`); if(n===1)return K.say("23時45分です。<br>除夜の鐘を、はじめます。"); if(n===54)return K.say("ちょうど半分です。<br>あと54回。"); if(n===100)return K.say("100回めです。<br>もうすぐ、年が明けます。");
+  if(!ok)return K.say("除夜の鐘が、鳴っています。<br>画面にふれると、音が出ます。"); const q=n%4<2;if(!hands&&q)return K.say("丸太を引けば、<br>一緒に撞けます。"); K.say(!hands||q?FACTS[(n>>2)%FACTS.length]:""); }
+const enter={
+  wait(){ reset();K.say(words()); },
+  run(){ mode=dec()?"keiko":"after";makeTrain();K.say("鳴るたびに、灯りがひとつ。<br>15分を、1分にちぢめます。"); },
+  live(){ reset();mode="live";L0=since();C0=clock();touched=K.t;const k=Math.min(N,Math.floor(L0/GAP)+(L0<1?0:1));for(let q=1;q<=k;q++){light(q,false,true);lamp[q].at+=300+q*12;}n=k;zl=Math.log(FAR);zv=0;if(L0<900)tell(); },
+  hush(){ K.hits=1; }, // 0時までは引けないので、手本の指を休ませる
+  last(){ K.log.call=true;K.hits=0;K.say((mode==="live"&&left()<-40?"年が、明けています。":"0時です。")+"<br>最後の1回を、あなたの手で。");ready(); },
+  dawn(){ K.say(""); },
+  free(){ K.button("もういちど、1回めから",()=>go(since()>=0&&since()<900?"live":"wait")); }
+};
+const step={
+  wait(){ if(since()>=0)go("live");else K.say(words()); },
+  run(){ let k=n;while(k<N&&T[k+1]<=pt)k++;if(k>n){count(k,false);ding(k<=100?mix(.62,.34,k/100):.62,true);}
+    if(job)job();playTrain();if(src)low.frequency.setTargetAtTime(mix(4200,2300,ease((pt-14)/16)*(1-ease((pt-35)/4))),K.audio.ctx.currentTime,.1);once(6.4,()=>K.say(""));if(n===N)go("hush"); },
+  live(){ const L=900-left(),due=Math.min(N,Math.floor(L/GAP)+1);if(L>=900){count(N,false);return go("last");}
+    if(due>n+1)count(due-1,false);if(due>n&&!holding&&flying<=0){count(due,false);if(L-(due-1)*GAP<1.5)ding(.66+.1*Math.sin(due*2.3));tell();}
+    if(n===N&&K.t-struck>1800)go("hush"); },
+  hush(){ if(mode==="live"){const s=left();if(s<=0)return go("last");K.say(s<=5?`年が明けるまで、${Math.ceil(s)}秒。`:"107回が、鳴りました。<br>あと1回は、年が明けてから。");return once(3,ready);}
+    once(1.2,()=>K.say("107回が、鳴りました。<br>あと1回は、年が明けてから。"));once(4.2,()=>K.say(""));once(4.7,ready);if(pt>5.6)go("last"); },
+  last(){ if(pt>30&&!holding&&flying<=0)final(.95,false); }, // 放っておいても、30秒で鳴る
+  dawn(){ const k=mode==="keiko",v=slow(),at=(q,f)=>once(q*v,f),tube=K.cur.i+K.cur.j<.5?"筒のまま、ここまで来ました。":"はじめは、ただの筒でした。";
+    at(4.2,()=>K.say(k?`108こめの灯りは、<br>${date()===1231?"今夜0時に":"大晦日の夜に"}、ともります。`:mode==="live"||date()<=107?"あけまして、<br>おめでとうございます。":"年が、明けました。"));if(!k)at(9.4,()=>K.say("108こめの灯りは、<br>初日の出でした。"));
+    at(k?8.6:13.4,()=>{K.say(tube);seam=0;}); if(pt>(k?12.6:17.4)*v){K.say(tube+"<br>これが、あなたの鐘です。");K.end();go("free");} },
+  free(){ const s=since();if(mode==="keiko"){if(s>=0&&pt>7)return go("live");if(s>-900&&s<0)K.say(`本番まで、あと${s>-60?Math.ceil(-s)+"秒":Math.ceil(-s/60)+"分"}です。<br>この鐘で、お待ちください。`);else once(9,()=>K.say(words().replace("引くと、けいこです","引けば、まだ鳴ります")));}
+    else if(mode==="live")once(9,()=>K.say(hands?`108回のうち、${hands}回を<br>あなたの手で撞きました。`:"108回、ぜんぶ鳴りました。")); }
+};
+
+/* ── 撞く ── */
+const hit0=K.strike; let full=-1e9;
+const wave=p=>{waves.push({t:K.t,p});if(waves.length>18)waves.shift();struck=K.t;};
+function ding(p,mute){ K.show.parts=K.t-full>900;if(K.show.parts)full=K.t;quiet=!!mute;hit0(p,{mute});quiet=false;K.show.parts=true;if(!hands)K.hits=0;wave(p); } // ひとりで鳴る1回。速いときは、猫たちを休ませる
+K.strike=(p,o)=>{ if(K.still||o)return hit0(p,o); flying=0;blend=0; // ここへ来るのは、読む人の手（と、検査の実演）だけ
+  if(ph==="last")return final(p,true); hit0(p);wave(p);full=K.t;
+  if(ph==="wait"){go("run");count(1,true);hands=1;} else if(ph==="run"){hands++;lamp[n].hand=true;}
+  else if(ph==="live"){const due=Math.min(N,Math.floor((900-left())/GAP)+1);if(due>=n&&n<N){hands++;count(Math.max(due,n+1),true);tell(true);}} };
+function final(p,hand){ if(hand)hands++;const l=long();stopTrain(.25);hit0(Math.max(p,.9),{modes:l,mute:true});K.audio.play(l,{gain:1,hard:K.log.hard,lowpass:5800,span:LONG}); /* main は付けない: このあと撞いても、余韻は切れない */beat=beatOf(l);wave(1.5);burst();go("dawn"); }
+addEventListener("pointerdown",e=>{ok=true;touched=K.t;if(!e.target.closest?.("button"))holding=true;},true);
+for(const n of["pointerup","pointercancel"])addEventListener(n,()=>{touched=K.t;if(holding){holding=false;flying=.9;}},true);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopTrain(.05);});
+K.touch({hit:()=>ph==="hush",down(){if(mode==="live")K.say("まだです。<br>年が明けるのを、待ちます。");}}); // 0時までは、丸太を引けない
+
+/* ひとりで動く丸太: 前の1回から tb 秒、次の1回まで ta 秒 */
+let blend=0;
+const settle=t=>-K.clamp(K.W*.045,14,28)*Math.exp(-7*t)*Math.cos(6*t);
+function pose(tb,ta){ const P=Math.min(tb+ta,3),A=K.log.max*clamp(P*.55,.14,.72),fall=Math.min(.28,P*.36),draw=Math.min(.75,P*.52);
+  if(ta<fall){const q=1-ta/fall;return mix(A,settle(0),q*q);} return ta<fall+draw?mix(settle(tb),A,ease((fall+draw-ta)/draw)):settle(tb); }
+let was=0; // 前のコマの、丸太の引き。手本の動きは途中から始まることがあるので、急にとばないようにする
+function log(dt){ if(!holding)K.log.pull=Math.min(K.log.pull,was+340*dt);move(dt);was=K.log.pull; }
+function move(dt){ flying=Math.max(0,flying-dt);let a=null;const tb=(K.t-struck)/1000;
+  if(ph==="run"&&n<N)a=[(pt-T[n])/fast,(T[n+1]-pt)/fast];else if(ph==="live"&&n<N)a=[tb,n*GAP-(900-left())];else if(ph==="last")a=[9,30-pt];else if(ph==="hush")a=[tb,9];
+  if(!a||holding||flying>0||(a[1]>1.2&&a[0]>1.2)||a[1]<0){blend=0;return;} blend=Math.min(1,blend+dt*4);K.log.pull=mix(K.log.pull,pose(...a),blend); }
+
+/* ── 見る遠さ ── */
+let zl=0,zv=0;
+function camera(dt){ const idle=K.t-touched>16000,end=(mode==="keiko"?6.4:10.6)*slow();
+  const z=ph==="run"?Math.exp(Math.log(FAR)*ease((pt-7)/19)):ph==="hush"?(mode!=="live"&&pt<1?FAR:1):ph==="dawn"?(pt<.45||pt>end?1:FAR):ph==="live"?(pt<2.5?FAR:idle?mix(FAR+.08,.8,.5+.5*Math.cos(pt/15)):1):ph==="still"?.56:1;
+  const s=Math.ceil(dt*Math.min(fast,4)/.03),h=dt*Math.min(fast,4)/s,k=ph==="dawn"?1.15:1.5;for(let q=0;q<s;q++){zv+=((Math.log(z)-zl)*k*k-2*k*zv)*h;zl+=zv*h;}K.zoom=Math.exp(zl); }
+
+/* ── 空: 夜 → 明け方 → 日の出。day 0〜1 ── */
+const MORN=[{sky:["#0f1a3e","#2a3163","#63508a","#b06c8c","#ea9a80","#ffc98f"],hill:["#54486f","#2c2b4d"],land:["#cfb6c8","#6b6892","#272b47"],moon:[1.25,.80,.86],lamp:[.86,.58,.46]},
+  {sky:["#2c5190","#5680b4","#a9b4cc","#efcbb0","#ffd594","#ffe9b4"],hill:["#b3929a","#6f6387"],land:["#ffecd4","#d3c7df","#858bb4"],moon:[2.2,1.44,.80],lamp:[.60,.66,.80]}].map(m=>({...m,sky:m.sky.map(rgb),hill:m.hill.map(rgb),land:m.land.map(rgb)}));
+for(const m of MORN)m.three=[m.sky[0],m.sky[3],m.sky[5]]; // 道具箱の空は3色
+const CLOUD=[[.18,.50,.42,.9],[.74,.44,.5,.7],[.95,.60,.4,1],[.50,.66,.6,.8],[.12,.72,.5,1],[.80,.76,.44,.9]]; // [左右, 高さ, 長さ, 濃さ]
+let night=null,dye=null,day=0,rise=0,seen=[-1,1],tickNo=0; // dye: 色の注文（金・黒・青いさび）が、灯りの効きにかけている倍率
+const tone=(a,b,c)=>{const p=Math.min(1,day*2),q=Math.max(0,day*2-1);return lerp(lerp(a,b,p),c,q);};
+function paint(){ const S=K.scene,L=K.look;for(const [n,q] of[["sky","three"],["hill","hill"],["land","land"]])S[n]=night[n].map((c,k)=>hex(tone(c,MORN[0][q][k],MORN[1][q][k])));S.glow=night.glow*(1-.75*day);S.stars=night.stars*clamp(1-day*2.2,0,1);seen=[day,K.zoom];K.redraw(); }
+function sky(dt){ const k=mode==="keiko",on=ph==="dawn"||ph==="free",d=dt*fast,p=pt/slow();
+  day=on?(ph==="free"?(k?.5:1):k?.5*ease((p-2.2)/7.5):ease((p-2.2)/10.5)):ph==="still"?day:Math.max(0,day-d*.9);
+  rise=on&&!k?(ph==="free"?Math.min(1,rise+d*.08):.97*ease((p-6)/9)):0;
+  if(seam>=0){seam+=d/slow();gleam=ease((seam-3.3)/.7)*(1-ease((seam-4.4)/2));if(seam>7)seam=-1;}
+  const L=K.look,lit=(n,c)=>tone(c,...MORN.map(m=>m[n].map((v,q)=>v*dye[n][q]))).map(v=>v*(1+.45*gleam));L.moon=lit("moon",night.moon);L.lamp=lit("lamp",K.has("kagaribi")?L.lamp:night.lamp);L.moonDir=lerp(night.moonDir,[.82,.10,.40],Math.min(1,day*1.6));
+  if(++tickNo%3===0&&(Math.abs(day-seen[0])>.0015||Math.abs(K.zoom-seen[1])>.015||(rise>0&&rise<.999)))paint(); }
+const sun=()=>[peak.x,mix(peak.y+K.W*.075,K.ground-K.H*.335,rise)];
+const asa={ // 朝の空。景色の注文（町・海・山）より先に、その後ろへ描く
+  sky(b){ if(day<.003)return;const {W,H,ground:g}=K,p=Math.min(1,day*2),q=Math.max(0,day*2-1),y=g-H*.09;
+  b.save();b.globalAlpha=p;b.fillStyle=K.shade(b,0,0,0,y,[0,.26,.5,.7,.86,1].map((s,k)=>[s,hex(lerp(MORN[0].sky[k],MORN[1].sky[k],q))]));b.fillRect(0,0,W,g+20);
+  for(const [x,v,l,a] of CLOUD){b.save();b.translate(x*W,v*y);b.scale(1,.055);K.glow(b,0,0,l*W,q<.5?"255,150,132":"255,216,176",.34*a);b.restore();} // たなびく雲
+  K.glow(b,peak.x,peak.y+8,W*(.55+.35*q),"255,214,150",.62+.2*q);
+  if(rise>0){const [x,s]=sun(),r=W*.046;K.glow(b,x,s,r*13,"255,200,110",.8);K.glow(b,x,s,r*5,"255,244,200",1);b.fillStyle="#fff";b.beginPath();b.arc(x,s,r,0,7);b.fill();} b.restore(); },
+  init(){ const m=K.m,make=m.createLinearGradient;m.createLinearGradient=function(...a){const g=make.apply(this,a),add=g.addColorStop;if(day>.01&&a[0]<0&&a[0]===-a[2]&&!a[1])g.addColorStop=(p,c)=>add.call(g,p,p===1?hex(tone(rgb(c),[206,140,134],[248,204,150])):c);return g;}; }, // 鐘を吊る輪の、右のふち
+  behind(){ if(day>.02)K.ease=x=>ease(x)*(1-clamp((day-.25)/.5,0,1)); } // 月（tsuki）は、朝の空にしずんで、うすくなる
+};
+if(Array.isArray(window.ORDERS)){K.part("asa",asa);window.ORDERS.unshift({n:0,k:"asa",t:""});}else{K.on("sky",b=>asa.sky(b));setTimeout(()=>asa.init(),0);}
+K.on("back",b=>{ if(day<.003)return;const {W,H,ground:g}=K,p=Math.min(1,day*2),q=Math.max(0,day*2-1);b.save();b.globalAlpha=p; // 朝もやと、雪にのびる光
+  b.fillStyle=K.shade(b,0,g-H*.15,0,g+8,["rgba(255,205,178,0)",`rgba(255,212,186,${.32+.12*q})`,"rgba(255,220,196,0)"]);b.fillRect(0,g-H*.15,W,H*.15+8);
+  K.land(b);b.clip();b.translate(peak.x,g+4);b.scale(1,.45);K.glow(b,0,0,W*.95,"255,208,146",.34+.4*q);b.restore(); });
+
+/* ── 雪は、時間の速さで降る。0時を待つあいだは止まり、最後の1回で、金の粒になって散る ── */
+const flake=Array.from({length:84},(_,k)=>({x:Math.random(),y:Math.random(),r:k%21===0?3+Math.random():k%2?.5+Math.random()*.7:1+Math.random()*1.5,s:Math.random()*9,vx:0,vy:0}));
+let wind=1,snow0=1,amount=0,gold=0;
+function burst(){ const g=K.geo,x=g.right,y=mix(g.rim,g.crown,.23);gold=1;for(const s of flake){ if(amount<.3){s.x=(x-30+Math.random()*60)/K.W;s.y=(y-40+Math.random()*80)/K.H;}
+    const a=s.x*K.W-x+Math.random()*8-4,b=s.y*K.H-y+Math.random()*8-4,d=Math.hypot(a,b)||1,v=(150+36000/(60+d))*(.6+Math.random()*.7);s.vx=a/d*v;s.vy=b/d*v;} }
+function snowfall(dt,t){ const on=ph==="dawn"||ph==="free",r=ph==="run"?1/((T[n+1]||T[N]+2.5)-T[n]):0;
+  const w=ph==="run"?1+1.5*r:ph==="hush"?(mode==="live"?clamp(left()/8,0,1):clamp(1-pt/3,0,1)):ph==="last"?0:on?-.3:1;wind+=(w-wind)*Math.min(1,dt*(ph==="run"?2.5:4));
+  if(on)gold=Math.max(ph==="free"?.10:.16,gold-dt*.075*fast);else gold=0;amount+=((on?gold:snow0)-amount)*Math.min(1,dt*(on?9:1.3));const e=Math.exp(-1.7*dt);
+  for(const s of flake){s.x+=s.vx*dt/K.W+(Math.sin(t/1400+s.s)*.024+.0072*s.r)*dt*wind;s.y+=s.vy*dt/K.H+(.012+s.r*.017)*dt*wind;s.vx*=e;s.vy*=e;
+    if(s.y>1.03){s.y=-.02;s.x=Math.random();}else if(s.y<-.05)s.y=1.02;if(s.x>1.05)s.x=-.03;else if(s.x<-.05)s.x=1.03;} }
+function flakes(c,near,t){ if(amount<.02)return;const q=ph==="last"?K.log.pull*.12:0,long=Math.max(0,wind-2.5)*.0011*K.H,g=gold>0; c.fillStyle=c.strokeStyle=g?"#ffe2a6":"#fff";c.lineCap="round";
+  flake.forEach((s,k)=>{ if(k>=amount*84||s.r>=1!==near||(!near&&s.y*K.H>K.ground))return;const x=s.x*K.W+q*s.r,y=s.y*K.H,v=long*(.5+s.r*.4);
+    c.globalAlpha=(near?s.r<3?.66:.24:.45)*(g||ph==="last"?.62+.38*Math.sin(t/260+s.s*3):1);c.beginPath();if(v>1.5){c.lineWidth=s.r*1.3;c.moveTo(x-v*.12,y-v);c.lineTo(x,y);c.stroke();}else{c.arc(x,y,s.r,0,7);c.fill();} });c.globalAlpha=1;c.lineCap="butt"; }
+
+/* ── 絵: 雪のほこらの灯り・雪をわたる輪・下の時計 ── */
+const pic=(w,draw)=>{const c=document.createElement("canvas"),g=c.getContext("2d");c.width=c.height=w*3;g.scale(3,3);draw(g);return c;}, round=(g,x,y,r,l)=>{const q=g.createRadialGradient(x,y,0,x,y,r);l.forEach(s=>q.addColorStop(...s));return q;};
+const halo=l=>pic(32,g=>{g.fillStyle=round(g,16,16,16,l);g.fillRect(0,0,32,32);}), HALO=halo([[0,"rgba(255,246,220,1)"],[.09,"rgba(255,216,146,.9)"],[.28,"rgba(255,172,84,.32)"],[1,"rgba(255,140,50,0)"]]), CORE=halo([[0,"rgba(255,240,200,1)"],[.28,"rgba(255,166,78,.5)"],[1,"rgba(255,110,36,0)"]]);
+const dome=lit=>pic(40,g=>{ g.beginPath();g.moveTo(5,35);g.bezierCurveTo(5,21,11,10,20,10);g.bezierCurveTo(29,10,35,21,35,35);g.quadraticCurveTo(20,37.5,5,35);
+  if(lit)g.fillStyle=round(g,20,29,24,[[0,"#ffe9b8"],[.35,"#f3b56c"],[.7,"#c98f79"],[1,"#a99ab8"]]);else{const q=g.createLinearGradient(6,10,34,34);q.addColorStop(0,"#c9d2ea");q.addColorStop(.5,"#8c98bd");q.addColorStop(1,"#56618a");g.fillStyle=q;}g.fill();
+  g.beginPath();g.moveTo(14,36);g.lineTo(14,28);g.arc(20,28,6,Math.PI,0);g.lineTo(26,36);g.fillStyle=lit?"#fff8dc":"#1d2645";g.fill(); }), OFF=dome(false), ON=dome(true);
+function flare(l,t){ let f=0;for(const w of waves){const e=(t-w.t)/1000-l.lag;if(e>0&&e<2)f+=w.p*Math.exp(-3*e);}if(ph==="dawn"||ph==="free"){const e=(t-struck)/1000-l.lag;if(e>0)f+=1.1*Math.exp(-e/5)*beat(e);}return Math.min(1.6,f);}
+function drawLamp(c,l,t){ const a=clamp((t-l.at)/260,0,1),w=34*l.s,big=w>3.4,y=l.y-Math.max(1,w*.24);if(l.y>K.H+20)return;
+  if(big&&(a<1||hold)){c.globalAlpha=1;c.drawImage(OFF,l.x-w/2,l.y-w*.88,w,w);} if(!a)return;
+  const f=Math.max(flare(l,t),l.hand?.7:0),pop=Math.exp(-(t-l.at)/280),dim=1-.6*hold,R=Math.max(8-2*l.k/N,32*l.s)*(1+.4*f+.9*pop)*(1-.3*hold); // 読む人の手でともした灯りは、撞いたときの明るさのまま残る
+  c.globalCompositeOperation="lighter"; // 光 → ほこら → 戸口の明るみ、の順
+  c.globalAlpha=a*(.42+.2*f)*(1-.6*day)*dim;c.drawImage(HALO,l.x-R*1.9,l.y-R*.42,R*3.8,R*.9);c.globalAlpha=Math.min(1,a*(.72+.4*f))*(1-.55*day)*dim;c.drawImage(HALO,l.x-R,y-R,R*2,R*2);
+  if(big){c.globalCompositeOperation="source-over";c.globalAlpha=a*(1-.55*hold);c.drawImage(ON,l.x-w/2,l.y-w*.88,w,w);c.globalCompositeOperation="lighter";const r=w*(.42+.5*Math.min(1,f+pop));c.globalAlpha=Math.min(1,a*(.3+.7*f+.6*pop))*(1-.5*day)*dim;c.drawImage(CORE,l.x-r,y-r,r*2,r*2);}c.globalCompositeOperation="source-over"; }
+function ring(c,near){ if(K.still)return;const z=K.zoom;for(const w of waves.slice(-6)){const e=(K.t-w.t)/1000,R=(70+760*e)*K.W/390,al=.34*w.p*Math.exp(-e*1.5);if(al<.012)continue; // 鐘の足もとから、雪の上をひろがる光の輪
+    c.strokeStyle=`rgba(255,220,164,${al})`;c.lineWidth=1.6;c.beginPath();let pen=false;for(let q=0;q<=26;q++){const a=q/26*Math.PI+(near?0:Math.PI),u=-Math.sin(a)*R/1070,d=1+z*u;if(d<.16){pen=false;continue;}const x=cx+Math.cos(a)*R*z/d,y=hy+hz/d;pen?c.lineTo(x,y):c.moveTo(x,y);pen=true;}c.stroke();} }
+function outline(f){ if(seam<0||K.still)return;const a=ease(seam/.7)*(1-ease((seam-4.4)/1.6)),e=ease((seam-1.9)/1.9);if(a<=0)return; // ただの筒の形の線が、その人の鐘の形になって、重なる
+  const q=K.form(K.cur.i*e,K.cur.j*e),o=q.o,L=[],R=[],g=K.geo,top=q.h*.93,rt=K.radius(top,q);let s=0;for(let k=0;o[k+1]<q.h*.08;k+=4)if(o[k]>o[s])s=k; // 口のいちばん広い所から上へ
+  for(let k=s;k<o.length&&o[k+1]<top;k+=4){L.push(K.proj(-o[k],o[k+1]));R.unshift(K.proj(o[k],o[k+1]));}
+  for(let a=0;a<=24;a++){const d=-rt*Math.cos(a/24*Math.PI);let p=null;for(let k=s;k<o.length;k+=4)if(o[k]>=Math.abs(d)-1e-6){const c=K.proj(d,o[k+1],Math.sqrt(Math.max(0,o[k]*o[k]-d*d)));if(!p||c[1]<p[1])p=c;}if(p)L.push(p);} // 肩から上は、手前のふちの丸みにそわせる
+  const [x,y]=K.proj(0,o[s+1]),w=(R[R.length-1][0]-L[0][0])/2;f.save();f.globalAlpha=a;f.lineJoin="round";f.beginPath();for(const p of[...L,...R])f.lineTo(...p);f.ellipse(x,y,w,w*(g.rim-g.mouth[1])/((g.right-g.left)/2),0,0,Math.PI);
+  f.strokeStyle="rgba(60,30,24,.4)";f.lineWidth=5;f.stroke();f.setLineDash([8,7*(1-e)]);f.strokeStyle="#fffaea";f.lineWidth=2.2;f.stroke();f.restore(); }
+function roof(f){ const {W,H,ground:g,zoom:z,beam:{y}}=K,o=clamp((1-z)*5,0,1)*clamp(day*1.7,0,1),q=Math.max(0,day*2-1);if(o<.02)return; // 屋根の雪を、朝の色に（形は engine.js の屋根と同じ）
+  f.save();f.translate(W*.4*(1-z),g*(1-z));f.scale(z,z);f.globalAlpha=o;f.beginPath();for(const [a,u,v] of[[.2,.285,.10],[.22,.215,.06]]){f.moveTo(-W*.38,y-6);f.quadraticCurveTo(W*(a-.18),y-H*v,W*a,y-H*u);f.lineTo(W*(1-a),y-H*u);f.quadraticCurveTo(W*(1.18-a),y-H*v,W*1.38,y-6);}
+  f.fillStyle=K.shade(f,-W*.3,0,W*1.3,0,[hex(lerp([150,136,184],[178,178,214],q)),[.5,hex(lerp([204,160,186],[232,212,214],q))],hex(lerp([255,204,176],[255,240,208],q))]);f.fill("evenodd");f.restore(); }
+let infoA=0;
+function info(f,dt){ const show=ph==="run"||ph==="live"||ph==="hush"||ph==="last";infoA+=((show?1:0)-infoA)*Math.min(1,dt*3);if(infoA<.03||K.still)return;
+  const s=Math.max(0,Math.ceil(left())),a=mode==="live"&&ph!=="last"?`年明けまで ${s>=60?Math.floor(s/60)+"分"+String(s%60).padStart(2,"0"):s}秒`:show&&ph!=="last"?`23時${45+Math.floor((Math.max(n,1)-1)*GAP/60)}分`:`0時${String(mode==="live"?Math.floor(clamp(-left(),0,3599)/60):0).padStart(2,"0")}分`;
+  f.save();f.globalAlpha=infoA*.92;f.fillStyle="#EDE7DA";f.font='600 15px "Hiragino Mincho ProN","Yu Mincho",serif';f.fillText(a,24,K.H-24);f.textAlign="right";f.fillText(show&&ph!=="last"?n+"回め":"あと1回",K.W-24,K.H-24);f.restore(); }
+
+let prev=performance.now();
+K.on("resize",lay);
+K.on("frame",(dt,t)=>{ const now=performance.now();let d=(now-prev)/1000;prev=now;if(d>.8){d=.016;if(ph==="run")stopTrain(.05);} // 画面を閉じていたあいだは、止まっていたことにする（早回しの音は、つづきから鳴らしなおす）
+  pt+=d*fast;step[ph]&&step[ph]();camera(dt);sky(dt);snowfall(dt,t);log(dt);spread();Object.assign(K.state,{n,ph,hands}); });
+K.on("behind",(m,dt,t)=>{ K.ease=ease; if(day>.003){const {W,H,ground:g}=K,p=Math.min(1,day*2),q=Math.max(0,day*2-1);
+    if(K.has("yama")){m.globalCompositeOperation="source-atop";m.fillStyle=K.shade(m,0,g-H*.33,0,g,["rgba(158,104,128,0)",[.13,`rgba(158,104,128,${.62*p})`],[.42,`rgba(236,164,140,${.42*p})`],`rgba(255,214,176,${(.34+.22*q)*p})`]);m.fillRect(0,g-H*.33,W,H*.37);m.globalCompositeOperation="source-over";} // 峰と雲の海を、朝の色に
+    if(rise>0&&K.has("umi")){const [x]=sun(),y0=peak.y+H*.02;m.globalCompositeOperation="lighter";m.fillStyle="#ffd89a";for(let k=0;k<26;k++){const v=k/26,w=W*(.02+.13*v)*(.5+.5*Math.sin(t*.0016*(1+k%3*.3)+k*2.1));m.globalAlpha=.6*rise*(1-.55*v);m.fillRect(x-w+Math.sin(k*5.3)*W*.04*v,y0+2+(g-y0)*v**1.5,w*2,1+2*v);}m.globalAlpha=1;m.globalCompositeOperation="source-over";} } // 海にのびる、日の道
+  ring(m,false);for(let k=N;k;k--)if(lamp[k].u>0)drawLamp(m,lamp[k],t);m.globalAlpha=1;flakes(m,false,t); });
+K.on("front",(f,dt,t)=>{ hold=ph==="last"?Math.max(hold*Math.exp(-dt*6),clamp(K.log.pull/K.log.max,0,1)):hold*Math.exp(-dt*9);if(hold<.01)hold=0; // 引くと、まわりが暗くなる。はなすと、いっぺんに光る
+  if(hold){const {W,H,geo:g}=K;f.fillStyle=round(f,W*.42,(g.top[1]+g.mouth[1])/2,H*.72,[[0,"rgba(4,7,16,0)"],[.3,"rgba(4,7,16,0)"],[1,`rgba(4,7,16,${.8*hold})`]]);f.fillRect(0,0,W,H);}
+  roof(f);const z=K.zoom,o=Math.max(clamp(day*1.6,0,1),.85*clamp((1-z)*5,0,1)*clamp((z-.45)*5,0,1)); // 言葉のうしろに、夜の色を残す。明るい朝の空と、屋根の雪が通るとき
+  if(o>.02){const h=K.H*.2,c=lerp([12,18,32],[20,36,76],clamp(day*2,0,1)).map(Math.round);f.globalAlpha=o;f.fillStyle=K.shade(f,0,0,0,h,[`rgba(${c},.66)`,[.6,`rgba(${c},.5)`],`rgba(${c},0)`]);f.fillRect(0,0,K.W,h);f.globalAlpha=1;}
+  if(rise>0){const [x,y]=sun(),R=K.W*.6;f.globalAlpha=rise;f.fillStyle=round(f,x,y,R,[[0,"rgba(255,252,238,.5)"],[.16,"rgba(255,238,196,.36)"],[.45,"rgba(255,206,132,.14)"],[1,"rgba(255,190,110,0)"]]);f.fillRect(x-R,y-R,R*2,R*2);f.globalAlpha=1;} // 朝日のまぶしさ
+  ring(f,true);for(let k=N;k;k--)if(lamp[k].u<=0)drawLamp(f,lamp[k],t);f.globalAlpha=1;outline(f);flakes(f,true,t);info(f,dt); });
+
+/* ── 始める ── */
+const w=K.weight; if(!(w&&Number.isFinite(w.y)&&Number.isFinite(w.kg))){ K.weight=null; // 重りを付けていない人の鐘にも、うなりを入れる
+  K.on("modes",l=>{const f=Math.min(...l.map(m=>m.f)),d=(K.has("yukkuri")?.16:.28)/f;return l.flatMap(m=>[{...m,f:m.f*(1-d),a:m.a*.65},{...m,f:m.f*(1+d),a:m.a*.35}]);}); }
+const kari=K.has("tsuki")?{moon:[.95,1.12,1.4],lamp:[.86,.51,.23]}:{moon:[...K.look.moon],lamp:[...K.look.lamp]}; // 色の注文がかける前の値
+K.start({data:DATA,say:""});
+{const S=K.scene,L=K.look;night={sky:S.sky.map(rgb),hill:S.hill.map(rgb),land:S.land.map(rgb),glow:S.glow,stars:S.stars,moon:L.moon,lamp:L.lamp,moonDir:L.moonDir};snow0=S.snow;S.snow=0;dye={moon:L.moon.map((v,k)=>v/kari.moon[k]),lamp:Array(3).fill(L.lamp.reduce((s,v,k)=>s+v/kari.lamp[k]/3,0))};}
+go(since()>=0?"live":"wait");
+window.__poster=()=>{ ph="still";mode="keiko";n=N;for(const l of lamp)l.at=-1e9;day=.46;zl=Math.log(.56);zv=0;K.zoom=.56;paint();K.poster();wave(1.2); };
+window.__bot=async()=>{ ok=true;fast=14; // 早回しの早回し。最後の1回まで、8秒で見せる
+  if(ph==="live"||ph==="hush"&&mode==="live"){count(N,false);mode="after";go("last");} if(ph==="wait")await K.swing(.7);
+  while(ph==="run"||ph==="hush")await K.wait(60); if(ph==="last")await K.swing(1); fast=8; while(!K.ended)await K.wait(60); fast=1; };
+</script></body></html>

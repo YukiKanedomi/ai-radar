@@ -89,8 +89,8 @@ function openBox(w, ep, src = null) {
       <p class="s-next">${esc(ep.next)}</p>
       ${next ? `<button class="s-go">つづきの第${next.n}回へ</button>` : orders.length ? `<p class="s-ask">${esc(ep.ask || "あす、どれを足しますか。")}</p>
       <div class="s-ord${pics ? " pics" : ""}">${orders.map((o) => `<button data-k="${esc(o.k)}" aria-pressed="${mine?.k === o.k}">${pics ? `<img src="${esc(o.img)}" alt="">` : ""}${esc(o.t)}</button>`).join("")}</div>
-      <div class="s-more"${mine ? "" : " hidden"}><p class="s-got" role="status">${esc(got(mine))}</p>
-      ${store.get("air.key") ? `<label>${orders.some(isNext) ? "次の作品への思いつき" : "ほかに足したいこと"}<textarea rows="2" maxlength="300" placeholder="思いつきを、そのまま"></textarea></label>
+      <div class="s-more"${mine || orders.some(isNext) ? "" : " hidden"}><p class="s-got" role="status">${esc(got(mine))}</p>
+      ${store.get("air.key") ? `<label>${orders.some(isNext) ? "思いつきも書けます。どれも選ばずに送ると、それが次の作品になります" : "ほかに足したいこと"}<textarea rows="2" maxlength="300" placeholder="思いつきを、そのまま"></textarea></label>
       <div class="s-row"><button class="s-send">送る</button><small>作品はだれでも見られます。名前などは書かないでください。</small></div>` : ""}</div>` : ""}
       <button class="s-again">もうすこし、さわる</button>
     </div>`;
@@ -123,6 +123,10 @@ function openBox(w, ep, src = null) {
   })();
   flushOrders(w);
   setAudio(loudOn() ? "playback" : "ambient");
+  // さわらずに見ている回（大晦日の15分）があるので、開いているあいだは、画面を消さないように頼む。置き忘れても、20分でやめる
+  let lock = null, since = Date.now();
+  const awake = async () => { try { if (closed || document.hidden || Date.now() - since > 12e5) return; lock = await navigator.wakeLock.request("screen"); if (closed) lock.release(); } catch {} };
+  const dim = setTimeout(() => lock?.release(), 12e5); document.addEventListener("visibilitychange", awake); awake();
   document.body.style.overflow = "hidden";
   document.body.append(el);
   q(".s-x").onclick = () => closeSerial();
@@ -145,7 +149,7 @@ function openBox(w, ep, src = null) {
     b.disabled = false; if (ok) ta.value = "";
     q(".s-got").textContent = ok ? `受けとりました。${orders.some(isNext) ? "次の作品を始める" : "あすの回を作る"}ときに読みます。` : "送れませんでした。文はそのまま残してあります。";
   };
-  return { el, off() { closed = true; clearTimeout(wait); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.querySelector(".s-ring")?.classList.toggle("on", untouched()); document.body.style.overflow = $("#overlay").hidden ? "" : "hidden"; } };
+  return { el, off() { closed = true; clearTimeout(wait); clearTimeout(dim); document.removeEventListener("visibilitychange", awake); lock?.release(); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.querySelector(".s-ring")?.classList.toggle("on", untouched()); document.body.style.overflow = $("#overlay").hidden ? "" : "hidden"; } };
 }
 // ふつうは「戻る」と同じ。リンクからじかに開いたときや、作品が履歴を使ったときは戻る先が無いので、少し待って残っていたら、その場で閉じる
 const closeSerial = () => {

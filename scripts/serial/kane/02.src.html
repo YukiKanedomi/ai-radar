@@ -7,7 +7,7 @@
 const DATA=/*DATA*/null;
 /* 第2回: ふちと肩を、指で引いて形を変える。
    流れ: 丸太で撞く（鍋の音）→ ふちのつまみが出る → 引いて厚く → 撞く（音が変わる。肩のつまみも出る）→ いちばん厚いふちで撞くと終わり */
-const HOOK="あすは「うなり」を入れます。<br>ワーン、ワーンと響く音です。", RING="<br>丸太を引いて、鳴らそう。";
+const HOOK="あすは「うなり」を入れます。<br>ワーン、ワーンと響く音です。", RING="<br>丸太を引いて、鳴らそう。", MAX="いちばん厚いふちです。";
 let first=null, now=null;      // さいしょの音と、いまの音 {i, j, modes, p, t}
 let mine={i:0,j:0}, glow=0;    // 自分で決めた形 ／ 断面の光り方
 let listen=0, turn=0;          // 聞きくらべの最中か ／ 途中でさわったら番号を進めて、続きを止める
@@ -34,7 +34,7 @@ function than(a,b,who){ if(a.i===b.i&&a.j===b.j)return who+"と、同じ音。";
   const d=[low(a)-low(b),mid(a)-mid(b)]; return Math.min(...d)>.04?who+"より、高い音。":Math.max(...d)<-.04?who+"より、低い音。":who+"と、ちがう音。"; }
 K.on("shape",(i,j)=>{ if(listen)return; const was=now||first; K.keep({i,j});
   if(was&&(was.i!==i||was.j!==j)){ K.log.call=true;
-    K.say((K.ended?"あすも、この形を使います。":i!==was.i?(i===4?"いちばん厚いふちです。":`ふちが、${i>was.i?"厚":"薄"}くなりました。`):`肩が、${j>was.j?"細":"太"}くなりました。`)+RING); } });
+    K.say((K.ended?"あすも、この形を使います。":i!==was.i?(i===4?MAX:`ふちが、${i>was.i?"厚":"薄"}くなりました。`):`肩が、${j>was.j?"細":"太"}くなりました。`)+RING); } });
 K.on("strike",(p,s)=>{ const it={i:s.i,j:s.j,modes:s.modes,p,t:K.t};
   if(listen===1){ first.p=p; first.t=K.t; return; }
   if(listen){ now=it; return; }
@@ -51,7 +51,7 @@ async function compare(){ const me=++turn, go=async(n,s,text)=>{ listen=n; K.say
 addEventListener("pointerdown",()=>{ turn++; if(listen){listen=0;K.shape(mine.i,mine.j);K.say(HOOK);} },true);
 
 /* ── 絵: 断面の光・目標の点線・つまみ・下の2本の線 ── */
-let aim=null;
+let aim=null, full=false; // full: 点線まで来たと、もう伝えた
 function goal(f){ const j=K.cur.j, done=K.cur.i>3.9; if(!aim||Math.abs(aim.j-j)>.01)aim={j,...K.form(4,j)}; // いちばん厚いふちの、内がわの線
   f.save();f.setLineDash(done?[]:[4,4]);f.strokeStyle=done?"#FFD694":"rgba(255,240,214,.9)";f.lineWidth=done?2.2:1.6;
   for(const s of[-1,1]){f.beginPath();f.moveTo(...K.proj(s*K.radius(0),0));for(let k=0;k<48&&aim.n[k*4+1]<aim.h*.32;k++)f.lineTo(...K.proj(s*aim.n[k*4],aim.n[k*4+1]));f.stroke();}f.restore(); }
@@ -68,7 +68,7 @@ K.on("front",(f,dt,t)=>{
   glow+=((K.still||rim.held||kata.held?1:first&&!K.ended?.4:0)-glow)*Math.min(1,dt*7); const up=K.clamp((glow-.4)/.6,0,1);
   if(glow>.02)K.section(f,{to:kata.want||up>.96?1:.34+.66*up,fill:`rgba(255,190,100,${.62*glow})`,stroke:`rgba(255,226,170,${.9*glow})`}); // 初めは、ふちだけ。引くと、光が上までのぼる
   if(K.still)return; // 表紙は、断面の光っている鐘だけ
-  if(first&&!K.ended)goal(f);
+  if(first&&!K.ended){ goal(f); if(K.cur.i>3.9&&!full&&!listen){full=true;K.say(MAX+RING);} if(K.cur.i<3.5)full=false; } // 点線にとどいたら、指をはなす前に言う
   const y=K.H-(K.ended?114:104); f.globalAlpha=1-.7*up; // 引いているあいだは、下の線をひかえめに
   if(first)row(f,first,"さいしょ",y,"226,226,232"); if(now)row(f,now,"いま",y+31,"241,180,92"); f.globalAlpha=1;
   drawKnob(f,kata,dt,t); drawKnob(f,rim,dt,t); });
