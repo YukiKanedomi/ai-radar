@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/split.mjs
+      # 作る側のフォルダは公開しない（2026-12-25）。連載の作品の元（.html）が、箱に入らない生のページとして開けてしまうため
+      - run: rm -rf scripts
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
