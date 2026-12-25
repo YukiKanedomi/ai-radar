@@ -1,0 +1,131 @@
+<!--say:近い高さの音が重なって、ワーン、ワーン。重りの場所で速さが変わります。ちょうどよくなったら、空を見てください。-->
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>大晦日までに、鐘をひとつ 第3回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第3回: 小さな重りを、鐘にくっつけて、うなりを作る。
+   流れ: 雪の上の重りを鐘へ → 丸太で撞く → 速すぎれば上へ、おそすぎれば下へ → 1〜3秒に1回で撞くと、うなりに合わせて夜空が光って終わり */
+const HOOK="あすは、撞く所と、<br>撞く物を選びます。", LINE=1.178; // LINE: いつも深くうなる、右前67.5度の線
+let loose=null, held=false, used=false;   // 鐘に付いていない重りの場所 ／ 指で持っている ／ 一度は付けた
+let rate=0, ph=0, swell=0;                // うなりの速さ（1秒に何回。計算）・いまの位相・ふくらみ 0〜1
+let ring=null, best=null, nudge=0;        // さいごに撞いた音 ／ ちょうどよかった重り ／ ずらす向き
+let comparing=false, saved=null, turn=0, plain=null, moon=null;
+
+/* ── 重りの場所と、うなりの速さ ── */
+const home=()=>[K.W*.5,K.ground+(K.H-K.ground)*.3];
+const spot=y=>{const r=K.radius(y);return K.proj(r*Math.cos(LINE),y,r*Math.sin(LINE));};
+const where=()=>K.weight?spot(K.weight.y):loose||home();
+const heavy=()=>+(5*K.size**4).toFixed(2);
+const good=r=>r<=1&&r>=1/3;
+function tune(){ // いちばん低い音が分かれた2つの、高さの差
+  rate=0; if(K.weight){const f=K.modes().map(m=>m.f).sort((a,b)=>a-b),d=f[1]-f[0];if(d<9)rate=d;}
+  K.state.weight=K.weight?+K.weight.y.toFixed(3):-1; K.state.beat=+rate.toFixed(3); }
+function drop(y){ K.weight={y,kg:heavy()}; used=true; if(ring)ring.live=false; tune(); }
+function heightAt(py){ let a=0,b=K.geo.h*.85;for(let k=0;k<12;k++){const c=(a+b)/2;if(spot(c)[1]>py)a=c;else b=c;}return (a+b)/2; }
+function findY(sec){ let y=0,d=1e9;for(let k=0;k<=32;k++){const z=K.geo.h*.8*k/32;drop(z);const e=Math.abs(1/Math.max(rate,.01)-sec);if(e<d){d=e;y=z;}}return y; }
+
+/* ── 指: 重りをつまむか、鐘をじかにさわる。指でかくれないよう、重りは少し上へ浮く ── */
+let from=[0,0], near=false, moved=false, notch=0;
+function put(x,y){ const g=K.geo; moved=true;
+  if(x>g.left-22&&x<g.right+12&&y>g.crown-16&&y<g.rim+18){
+    const z=heightAt(y),was=K.weight,n=Math.round(z/K.geo.h*14); drop(z); nudge=0;
+    if(!was)K.audio.play(plain,{gain:.28,hard:1,span:1,lowpass:5000}); else if(n!==notch)K.audio.play(plain,{gain:.1,hard:1,span:1,lowpass:5000});
+    notch=n;
+  }else{ if(K.weight){K.weight=null;if(ring)ring.live=false;tune();} loose=[x,y]; } }
+K.touch({
+  hit(x,y){const [a,b]=where();return Math.hypot(x-a,y-b)<36||!!K.pick(x,y);},
+  down(x,y){ const [a,b]=where(); near=Math.hypot(x-a,y-b)<36; from=near?[a,b]:[x,y]; held=true; moved=false; if(!near)put(x,y); },
+  move(x,y,dx,dy){ const d=Math.hypot(dx,dy); if(d<4)return; put(from[0]+dx,from[1]+dy-Math.min(30,d*.6)); },
+  up(){ held=false; if(!moved||!K.weight)return;
+    K.log.hint=true; K.log.call=true; setTimeout(()=>K.audio.render(K.modes(),{hard:K.log.hard}),20);
+    if(K.ended){ if(good(rate))store(K.weight); }
+    else if(!best)K.say((K.hits?"重りを、つけました。":"くっつきました。")+"<br>丸太を引いて、はなす。"); }
+});
+
+/* ── 撞いたとき ── */
+K.on("strike",p=>{
+  ring={t:K.t,r:rate,n:0,good:good(rate),live:true}; ph=0; shoot(); if(ring.good)burst(9);
+  if(comparing||K.ended)return;
+  if(!K.weight){ K.say("うなりのない、まっすぐな音。<br>重りを、鐘にくっつけよう。"); return; }
+  if(ring.good){ nudge=0; const first=!best; best={...K.weight}; K.say("ワーン、ワーン。<br>ちょうどよい、うなりです。"); if(first)K.wait(3800).then(finish); return; }
+  if(best)return;
+  nudge=rate>1?1:-1;
+  K.say(nudge>0?"うなりが、せっかちです。<br>重りを、上へずらそう。":"うなりが、のんびりです。<br>重りを、下へずらそう。");
+});
+const store=w=>{best={...w};K.keep({w:{y:+w.y.toFixed(3),kg:w.kg}});};
+function finish(){ if(K.ended)return; nudge=0; store(best); K.end(); K.say(HOOK); K.button("重りなしと、聞きくらべる",compare); }
+
+/* ── 聞きくらべ: 重りをはずして1回、付けて1回 ── */
+async function compare(){ const me=++turn; saved={...(K.weight||best)}; comparing=true;
+  K.weight=null; tune(); K.say("重りの、ない音。"); K.strike(.85); await K.wait(2800); if(me!==turn)return;
+  K.weight={...saved}; tune(); K.say("重りの、ある音。"); K.strike(.85); await K.wait(3600); if(me!==turn)return;
+  comparing=false; K.say(HOOK); }
+addEventListener("pointerdown",()=>{ if(!comparing)return; turn++; comparing=false; K.weight={...saved}; tune(); if(ring)ring.live=false; K.say(HOOK); },true);
+
+/* ── 空の光の筋: 撞くたびに1本。ちょうどよい音なら、ふくらむたびに鐘のうしろから広がる ── */
+let rays=[];
+function shoot(){ const {W,H,beam:b}=K; rays.push({x:W*1.04,y:b.y+b.h+H*(.02+Math.random()*.05),vx:-W*1.25,vy:H*.17,age:-.08,life:1.05,len:W*.36,w:2.6}); }
+function burst(n){ const {W,geo:g}=K,x=g.top[0],y=K.mix(g.crown,g.rim,.28);
+  for(let k=0;k<n;k++){ const a=-Math.PI*(.03+.94*(k+Math.random())/n),c=Math.cos(a),s=Math.sin(a),v=W*(.65+Math.random()*.45);
+    rays.push({x:x+c*W*.1,y:y+s*W*.1,vx:c*v,vy:s*v,age:-Math.random()*.22,life:.95+Math.random()*.4,len:W*(.14+Math.random()*.16),w:1.1+Math.random()*1.3}); }
+  if(rays.length>70)rays=rays.slice(-70); }
+function drawRays(m,dt){ if(!rays.length)return; const sky=K.beam.y+K.beam.h; m.save();
+  m.beginPath(); m.rect(0,sky,K.W,K.H-sky); m.clip(); // 光は梁の下だけ。上の言葉には重ねない
+  for(const r of rays){ r.age+=dt; if(r.age<0||r.age>=r.life)continue; r.x+=r.vx*dt; r.y+=r.vy*dt;
+    const fade=r.vy<0?Math.max(0,Math.min(1,(r.y-sky)/40)):1; // のぼる光は、梁に近づくと消えていく
+    const v=Math.hypot(r.vx,r.vy),c=r.vx/v,s=r.vy/v,l=r.len*Math.min(1,r.age*5),al=Math.sin(Math.PI*r.age/r.life)*fade;
+    m.fillStyle=`rgba(214,228,255,${.75*al})`; m.beginPath(); m.moveTo(r.x-s*r.w,r.y+c*r.w); m.lineTo(r.x-c*l,r.y-s*l); m.lineTo(r.x+s*r.w,r.y-c*r.w); m.fill();
+    m.fillStyle=`rgba(255,250,232,${al})`; m.beginPath(); m.arc(r.x,r.y,r.w*1.15,0,7); m.fill();
+    m.fillStyle=`rgba(190,212,255,${.2*al})`; m.beginPath(); m.arc(r.x,r.y,r.w*3.6,0,7); m.fill(); }
+  m.restore(); rays=rays.filter(r=>r.age<r.life); }
+const power=()=>ring&&ring.good?Math.exp(-(K.t-ring.t)/4500):0;
+K.on("frame",(dt,t)=>{
+  const e=ring?(t-ring.t)/1000:99; if(ring&&ring.live)ph=e*ring.r; else ph+=rate*dt;
+  swell=K.still?1:Math.abs(Math.cos(Math.PI*ph));
+  if(!K.still&&ring&&ring.live&&ring.good&&e<8.5&&Math.floor(ph)>ring.n){ ring.n=Math.floor(ph); burst(Math.min(26,10+Math.round(e*4))); }
+  if(moon){const k=1+1.1*swell*power();for(let n=0;n<3;n++)K.look.moon[n]=moon[n]*k;} // 鐘も、うなりに合わせて明るくなる
+  if(!held&&loose){const h=home(),q=Math.min(1,dt*9);loose[0]+=(h[0]-loose[0])*q;loose[1]+=(h[1]-loose[1])*q;if(Math.hypot(h[0]-loose[0],h[1]-loose[1])<1)loose=null;}
+});
+K.on("behind",(m,dt)=>{ const a=.5*swell*power(); if(a>.015)K.glow(m,K.geo.top[0],K.mix(K.geo.crown,K.geo.rim,.25),K.W*.95,"150,184,255",a); drawRays(m,dt); });
+
+/* ── 手前の絵: 重り・手本・うなりの形 ── */
+function ball(f,x,y,a=1){ const r=Math.max(10,Math.cbrt(heavy()/36400)*K.geo.scale); f.save(); f.globalAlpha=a;
+  f.fillStyle="rgba(0,0,0,.35)"; f.beginPath(); f.ellipse(x+2,y+r*.8,r*1.1,r*.4,0,0,7); f.fill();
+  const g=f.createRadialGradient(x-r*.35,y-r*.3,0,x,y,r*1.05); g.addColorStop(0,"#ffdca0"); g.addColorStop(.3,"#b5793c"); g.addColorStop(.75,"#4a3220"); g.addColorStop(1,"#2b2a33");
+  f.fillStyle=g; f.beginPath(); f.arc(x,y,r,0,7); f.fill(); f.restore(); }
+function rail(f){ f.save(); f.fillStyle="rgba(255,226,170,.6)"; for(let k=0;k<14;k++){const p=spot(K.geo.h*.8*k/13);f.beginPath();f.arc(p[0],p[1],1.6,0,7);f.fill();} f.restore(); }
+function wave(f,t){ // 6秒ぶんのうなり。ふくらみ1つが、「ワーン」1回
+  const x=24,w=K.W-48,y=K.H-(K.ended?92:50),ok=good(rate),c=ok?"241,180,92":"176,196,232",p=new Path2D(),h=q=>2+14*Math.abs(Math.cos(Math.PI*rate*q/w*6))*(1-.55*q/w);
+  p.moveTo(x,y); for(let q=0;q<=w;q+=3)p.lineTo(x+q,y-h(q)); for(let q=w-w%3;q>=0;q-=3)p.lineTo(x+q,y+h(q)); p.closePath();
+  f.save(); f.fillStyle=`rgba(${c},.36)`; f.fill(p);
+  const e=ring&&ring.live?(t-ring.t)/1000:99;
+  if(e<6){ f.save(); f.beginPath(); f.rect(x,y-20,w*e/6,40); f.clip(); f.fillStyle=`rgb(${c})`; f.fill(p); f.restore(); }
+  const s=ok?"ちょうどよい うなり":rate>1?"せっかちな うなり":"のんびりした うなり";
+  f.font='600 13px "Hiragino Mincho ProN","Yu Mincho",serif'; f.lineJoin="round"; f.lineWidth=4; f.strokeStyle="rgba(14,20,36,.75)"; f.strokeText(s,x,y-23); f.fillStyle=ok?"#FFD694":"#dfe7f8"; f.fillText(s,x,y-23); f.restore(); }
+K.on("front",(f,dt,t)=>{ if(K.still)return;
+  const [x,y]=where();
+  if(held||!used)rail(f);
+  if(!K.weight&&!comparing){
+    ball(f,x,y);
+    if(!held){ const c=t/1500%1; f.save(); f.strokeStyle=`rgba(255,226,170,${.95*(1-c)})`; f.lineWidth=2; f.beginPath(); f.arc(x,y,14+c*22,0,7); f.stroke(); f.restore();
+      if(!used){ const q=t/2600%1,m=K.ease((q-.15)/.55),z=spot(K.geo.h*.4),a=q<.15?q/.15:q>.85?(1-q)/.15:1,u=K.mix(x,z[0],m),v=K.mix(y,z[1],m); ball(f,u,v,a*.65); K.finger(u+4,v+16,a); } }
+  }else if(K.weight){
+    f.save(); f.strokeStyle=good(rate)?"rgba(255,206,120,.95)":"rgba(196,214,248,.85)"; f.lineWidth=2; f.beginPath(); f.arc(x,y,15+9*swell,0,7); f.stroke(); // うなりと同じ速さで、ふくらむ輪
+    if(nudge&&!held){ const b=y-nudge*(32+5*Math.sin(t/170)); f.lineWidth=3.5; f.lineCap=f.lineJoin="round"; f.strokeStyle="#FFE3B5"; f.beginPath(); f.moveTo(x-9,b+nudge*8); f.lineTo(x,b); f.lineTo(x+9,b+nudge*8); f.stroke(); }
+    f.restore(); wave(f,t); }
+});
+
+K.weight=null; K.log.hold=.23; K.log.hint=false; // 初めの手本は、重りのほうだけ
+K.start({data:DATA,say:"きょうは、うなりを入れます。<br>重りを、鐘にくっつける。"}); // 始めの言葉は、画面に見えている物のことだけにする
+K.weight=null; tune(); plain=K.modes(); moon=[...K.look.moon]; K.look.moon=[...moon];
+
+window.__poster=()=>{ drop(findY(1.6)); rays=[]; K.poster(); ring={t:K.t,r:rate,n:0,good:true,live:true}; burst(20); shoot(); };
+window.__bot=async()=>{
+  await K.wait(300); const y=findY(1.6);
+  drop(0); await K.wait(200); await K.swing(.6); await K.wait(700);
+  nudge=0; drop(y); await K.wait(300); await K.swing(.95); await K.wait(3950);
+};
+</script></body></html>

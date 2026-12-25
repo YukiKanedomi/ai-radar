@@ -177,7 +177,7 @@ const tip=()=>K.size>1?.14*K.grow:0; // 大きい鐘は丸太も右へ寄るの�
 function hang(m){ if(!K.show.beam)return;const {W,H,beam:{y,h}}=K,z=1-K.zoom,x0=-W*.16,x1=W*(1.16+tip());
   if(z>.01){ // はなれると、鐘つき堂が見えてくる
     m.globalAlpha=clamp(z*5,0,1);m.fillStyle="#0d1018";for(const x of[-W*.10,W*(1.05+tip())])m.fillRect(x,y,W*.05,K.ground-y+4);
-    for(const [c,a,u,v] of[["#aab4cc",.2,.285,.10],["#0a0d15",.22,.215,.06]]){m.fillStyle=c;m.beginPath();m.moveTo(-W*.38,y-6);m.quadraticCurveTo(W*(a-.18),y-H*v,W*a,y-H*u);m.lineTo(W*(1-a),y-H*u);m.quadraticCurveTo(W*(1.18-a),y-H*v,W*1.38,y-6);m.fill();}
+    for(const [c,a,u,v] of[["#aab4cc",.2,.285,.10],["#0a0d15",.22,.215,.06]]){m.fillStyle=c;m.beginPath();m.moveTo(-W*.38,y-6);m.quadraticCurveTo(W*(a-.18),y-H*v,W*a,y-H*u);m.lineTo(W*(1-a),y-H*u);m.quadraticCurveTo(W*(1.18-a),y-H*v,W*1.38,y-6);m.lineTo(W*1.38,y+1);m.lineTo(-W*.38,y+1);m.fill();} // 軒の下は、横木までふさぐ
     m.globalAlpha=1; }
   m.fillStyle=shade(m,0,y,0,y+h,["#2b2420","#15121a","#090a11"]);m.fillRect(x0,y,x1-x0,h);m.fillStyle=shade(m,0,0,W*.7,0,["rgba(255,164,82,.20)","rgba(255,164,82,0)"]);m.fillRect(x0,y,W,h);
   m.fillStyle=shade(m,0,0,W,0,["#f0dcc2",[.35,"#c6cee0"],[1,"#93a1c2"]]);m.beginPath();m.moveTo(x0,y+1);m.lineTo(x0,y-cap[0]);for(let k=0;k<35;k++){const a=x0+(x1-x0)*k/35,b=x0+(x1-x0)*(k+1)/35;m.quadraticCurveTo(a,y-cap[k],(a+b)/2,y-(cap[k]+cap[k+1])/2);}m.lineTo(x1,y+1);m.fill();
