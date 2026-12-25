@@ -14,6 +14,11 @@ const dayNo = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864
 const isNext = (o) => o.k.startsWith("tsugi"); // 「次の作品はどれに」の答え。ふつうの注文とちがい、受け皿に届いて初めて効く
 const inScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c"); // <script> の中に置いても閉じタグにならない
 
+const serialDots = (w, cur) => `<div class="s-dots">${Array.from({ length: w.total }, (_, k) => {
+  const e = w.eps.find((x) => x.n === k + 1);
+  return e ? `<button onclick="openSerial('${esc(w.slug)}',${e.n})" aria-label="第${e.n}回"${e === cur ? ' aria-current="true"' : ""}>${e.n}</button>` : `<i>${k + 1}</i>`;
+}).join("")}</div>`;
+
 /* ── 今日画面の1枚 ── */
 function serialCard() {
   const w = SERIAL?.works?.at(-1), ep = w?.eps?.at(-1);
@@ -23,18 +28,32 @@ function serialCard() {
   const line = gone < 1 ? esc(ep.say) : ep.n === w.total ? "完結しました。どの回も、このままさわれます。" : "きょうの回は、まだ届いていません。これまでの回は、このままさわれます。";
   const mem = serialMem(w.slug), before = w.eps.at(-2)?.n, last = (mem.orders || []).find((o) => o.n === before);
   const took = last && (ep.takes || []).includes(last.k) ? `<p class="s-took">注文の「${esc(last.t)}」が入っています。</p>` : "";
-  const dots = Array.from({ length: w.total }, (_, k) => {
-    const e = w.eps.find((x) => x.n === k + 1);
-    return e ? `<button onclick="openSerial('${esc(w.slug)}',${e.n})" aria-label="第${e.n}回"${e === ep ? ' aria-current="true"' : ""}>${e.n}</button>` : `<i>${k + 1}</i>`;
-  }).join("");
   return `<section class="serial">
     <div class="kick">さわれる連載 · 第${ep.n}回／全${w.total}回</div>
     <h2 class="lhead">${esc(w.title)}</h2>
     <p class="ldek">${line}</p>${took}
     <button class="s-cover" style="background:${esc(w.bg)}" onclick="openSerial('${esc(w.slug)}',${ep.n})"><img src="${serialPath(w, ep.n)}.jpg" alt="" onerror="this.remove()"><span>さわる<small>約1分・音が出ます</small></span></button>
-    <div class="s-dots">${dots}</div>
+    ${serialDots(w, ep)}
     ${w.seed ? `<button class="s-seed" onclick="openItem('${esc(w.seed.date)}','${esc(w.seed.id)}',this)">もとになった記事（${mdW(w.seed.date)}）</button>` : ""}
   </section>`;
+}
+/* ── いちばん上の小さな入口。1枚は記事の下にあって、記事を途中で閉じた日は目に入らないため。
+   まださわっていない回があるときだけ、色の輪が付く ── */
+const untouched = () => { const w = SERIAL.works.at(-1); return (serialMem(w.slug).tn || 0) < w.eps.at(-1).n; };
+function serialRing() {
+  const w = SERIAL?.works?.at(-1), ep = w?.eps?.at(-1);
+  if (!ep || SHOT || dayNo(ep.date, issueDay()) - 1 > 3) return "";
+  return `<button class="s-ring${untouched() ? " on" : ""}" onclick="openSerial('${esc(w.slug)}',${ep.n})" aria-label="さわれる連載「${esc(w.title)}」第${ep.n}回を開く"><img src="${serialPath(w, ep.n)}.jpg" alt="" onerror="this.parentNode.remove()"></button>`;
+}
+/* ── 「振り返る」の棚: これまでの作品。絵を押すと最後の回、数字でその回が開く ── */
+function serialShelf() {
+  const works = (SERIAL?.works || []).filter((w) => w.eps?.length).reverse();
+  if (!works.length || SHOT) return "";
+  return secHtml("さわれる連載", `${works.length}作`) + works.map((w) => {
+    const e = w.eps.at(-1);
+    return `<section class="s-work"><button class="s-thumb" style="background:${esc(w.bg)}" onclick="openSerial('${esc(w.slug)}',${e.n})" aria-label="${esc(w.title)} 第${e.n}回を開く"><img src="${serialPath(w, e.n)}.jpg" alt="" loading="lazy" onerror="this.remove()"></button>
+      <div><h3>${esc(w.title)}</h3><p>${e.n === w.total ? `全${w.total}回・完結` : `第${e.n}回まで／全${w.total}回`}</p></div>${serialDots(w)}</section>`;
+  }).join("");
 }
 window.openSerial = (slug, n) => navigate({ s: `${slug}-${n}` });
 const findSerial = (s) => {
@@ -62,13 +81,14 @@ function openBox(w, ep, src = null) {
   el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", `${w.title} 第${ep.n}回`);
   const next = w.eps.find((x) => x.n > ep.n), mem = serialMem(w.slug), mine = (mem.orders || []).find((o) => o.n === ep.n);
   const orders = (ep.orders || []).filter((o) => !isNext(o) || store.get("air.key")); // 次の作品を選べるのは、登録した端末だけ
+  const pics = orders.length && orders.every((o) => o.img); // 絵が全部そろっているときだけ、絵の札にする
   const got = (o) => !o ? "" : isNext(o) && o.u ? `「${o.t}」を選びました。まだ送れていないので、次に開いたときに送ります。` : `「${o.t}」、受けとりました。`;
   el.innerHTML = `<div class="s-bar">${navigator.audioSession ? `<button class="s-loud" aria-pressed="${loudOn()}">消音でも鳴らす</button>` : ""}<button class="s-back" hidden>つづき</button><span>第${ep.n}回</span><button class="s-x" aria-label="閉じる">×</button></div>
     <div class="s-stage"><img src="${serialPath(w, ep.n)}.jpg" alt="" onerror="this.remove()"><p class="s-msg" role="status"></p></div>
     <div class="s-end" hidden>
       <p class="s-next">${esc(ep.next)}</p>
       ${next ? `<button class="s-go">つづきの第${next.n}回へ</button>` : orders.length ? `<p class="s-ask">${esc(ep.ask || "あす、どれを足しますか。")}</p>
-      <div class="s-ord">${orders.map((o) => `<button data-k="${esc(o.k)}" aria-pressed="${mine?.k === o.k}">${esc(o.t)}</button>`).join("")}</div>
+      <div class="s-ord${pics ? " pics" : ""}">${orders.map((o) => `<button data-k="${esc(o.k)}" aria-pressed="${mine?.k === o.k}">${pics ? `<img src="${esc(o.img)}" alt="">` : ""}${esc(o.t)}</button>`).join("")}</div>
       <div class="s-more"${mine ? "" : " hidden"}><p class="s-got" role="status">${esc(got(mine))}</p>
       ${store.get("air.key") ? `<label>${orders.some(isNext) ? "次の作品への思いつき" : "ほかに足したいこと"}<textarea rows="2" maxlength="300" placeholder="思いつきを、そのまま"></textarea></label>
       <div class="s-row"><button class="s-send">送る</button><small>作品はだれでも見られます。名前などは書かないでください。</small></div>` : ""}</div>` : ""}
@@ -84,7 +104,7 @@ function openBox(w, ep, src = null) {
     if (!frame || e.source !== frame.contentWindow || e.data?.serial !== 1) return; // 自分の枠から来た合図だけを聞く
     const { t, v } = e.data;
     if (t === "ready") el.classList.add("on");
-    if (t === "touch") serialLog(w, ep, "o");
+    if (t === "touch") { serialKeep(w.slug, { tn: Math.max(ep.n, serialMem(w.slug).tn || 0) }); serialLog(w, ep, "o"); }
     if (t === "keep" && v && typeof v === "object" && JSON.stringify(v).length <= 1000) { held = v; saveKeep(); }
     if (t === "end" && !ended) { ended = true; saveKeep(); serialLog(w, ep, "e"); setTimeout(() => { if (!closed) q(".s-end").hidden = false; }, 1800); }
   };
@@ -123,9 +143,9 @@ function openBox(w, ep, src = null) {
     b.disabled = true; q(".s-got").textContent = "送っています…";
     const ok = await serialSend(w, ep, (serialMem(w.slug).orders || []).find((o) => o.n === ep.n), text);
     b.disabled = false; if (ok) ta.value = "";
-    q(".s-got").textContent = ok ? "受けとりました。あすの回を作るときに読みます。" : "送れませんでした。文はそのまま残してあります。";
+    q(".s-got").textContent = ok ? `受けとりました。${orders.some(isNext) ? "次の作品を始める" : "あすの回を作る"}ときに読みます。` : "送れませんでした。文はそのまま残してあります。";
   };
-  return { el, off() { closed = true; clearTimeout(wait); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.body.style.overflow = $("#overlay").hidden ? "" : "hidden"; } };
+  return { el, off() { closed = true; clearTimeout(wait); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.querySelector(".s-ring")?.classList.toggle("on", untouched()); document.body.style.overflow = $("#overlay").hidden ? "" : "hidden"; } };
 }
 // ふつうは「戻る」と同じ。リンクからじかに開いたときや、作品が履歴を使ったときは戻る先が無いので、少し待って残っていたら、その場で閉じる
 const closeSerial = () => {

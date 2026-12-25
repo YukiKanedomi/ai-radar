@@ -190,7 +190,7 @@ async function checkNew() {
     await loadSerial(); // 連載は号より15分ほどあとに届くので、号が同じでも見に行く
     if (d.meta.currentIssue === DATA.meta.currentIssue) {
       const box = $("#serial-box");
-      if (JSON.stringify(SERIAL) !== was && box) box.innerHTML = safeCard();
+      if (JSON.stringify(SERIAL) !== was && box) { box.innerHTML = safeCard(); todayHead(currentIssue()); }
       return;
     }
     fresh = d;
@@ -246,7 +246,7 @@ function render() { // 返り値: 一覧を作り直したか
   applyPalette(shown); // 号ごとの色（art.js）
   if (state.view === "today") {
     const issue = currentIssue();
-    setHeadSub(`第${issue.no}号 · ${mdW(issue.date)}`);
+    todayHead(issue);
     m.innerHTML = (stale ? `<div class="t-notice">${preparing() ? "今日の号は準備中です。7時半ごろに届きます。" : `最新号は${mdW(issue.date)}です。今日の号はまだ届いていません。`}</div>` : "") + todayView(issue);
   } else if (state.view === "issue") {
     const issue = issueByDate(state.date) || currentIssue();
@@ -375,6 +375,7 @@ function issueTail(issue) {
 }
 
 const safeCard = () => { try { return serialCard(); } catch { return ""; } }; // 連載がこけても、号は読めるように
+const todayHead = (issue) => { let ring = ""; try { ring = serialRing(); } catch {} setHeadSub(`第${issue.no}号 · ${mdW(issue.date)}${ring}`); };
 function todayView(issue) {
   const lead = leadOf(issue);
   if (!lead) return issueView(issue);
@@ -510,6 +511,7 @@ function reviewView() {
     </div>`;
   if (weeklies.length) h += weeklies.map(weeklyTile).join("");
   else if (mode === "week" && idx === 0) h += `<p class="note">週の読み物は日曜の朝に届きます。</p>`;
+  if (idx === 0) try { h += serialShelf(); } catch {}
   h += secHtml(`${esc(periodLabel(cur))}の号`, `${issues.length}号 · 記事${items.length}本 · 映像${vids.length}本`) + `<div class="rows">${issues.map(issueRow).join("")}</div>`;
   const tally = (title, o) => secHtml(title) + `<div class="rows"><ul class="tally">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<li>${esc(k)}<span>${n}本</span></li>`).join("")}</ul></div>`;
   return h + tally("ジャンルの内訳", genres) + tally("出どころの内訳", sources);

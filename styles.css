@@ -39,7 +39,7 @@ h2,h3{margin:0;}
 
 /* ══ 頭とナビ ══ */
 .app-head{padding:4px 4px 0;margin-bottom:18px;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;}
-.app-head h1{font-family:"M PLUS 1p",sans-serif;font-weight:900;font-size:20px;letter-spacing:.02em;line-height:1.3;margin:0;}
+.app-head h1{font-family:"M PLUS 1p",sans-serif;font-weight:900;font-size:20px;letter-spacing:.02em;line-height:1.3;margin:0;white-space:nowrap;}
 .head-sub{margin:0;font-size:var(--fs-meta);font-weight:700;color:var(--sub);text-align:right;line-height:1.6;}
 /* 下に浮く帯。読み進める間は隠れ、少し戻すと出る（app.js の navAway） */
 .app-nav{position:fixed;z-index:20;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
@@ -193,6 +193,12 @@ footer{margin-top:28px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .s-dots>*{width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:50%;border:0;background:none;font-size:var(--fs-sub);font-weight:800;font-style:normal;color:var(--sub);}
 .s-dots i{opacity:.7;}
 .s-dots button{color:var(--ink);background:var(--surface);} .s-dots [aria-current]{background:var(--ink);color:var(--base);}
+.head-sub:has(.s-ring){display:flex;align-items:center;gap:8px;margin:-10px -6px -10px 0;}
+.s-ring{position:relative;flex:none;width:48px;height:48px;padding:6px;border:0;border-radius:50%;background:none;} .s-ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;}
+.s-ring.on::before{content:"";position:absolute;inset:2px;border-radius:50%;border:2.5px solid var(--c0-ink);}
+.s-work{display:grid;grid-template-columns:92px 1fr;column-gap:16px;align-items:center;margin:0 0 30px;} .s-work .s-dots{grid-column:1/-1;}
+.s-thumb{padding:0;border:0;border-radius:16px;overflow:hidden;aspect-ratio:4/5;} .s-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+.s-work h3{margin:0;font-size:19px;font-weight:800;line-height:1.5;word-break:auto-phrase;line-break:strict;} .s-work p{margin:4px 0 0;font-size:var(--fs-sub);color:var(--sub);}
 .s-seed{min-height:44px;padding:0;border:0;background:none;font-size:var(--fs-sub);font-weight:700;color:var(--sub);text-decoration:underline;text-underline-offset:4px;}
 /* 箱。上の細い帯に閉じるボタンを置き、作品の画面には何も重ねない。上下の安全な余白もここで取る */
 .s-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;color:#EDE7DA;
@@ -222,6 +228,8 @@ footer{margin-top:28px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .s-ord{display:grid;gap:8px;margin-top:8px;}
 .s-ord button,.s-go,.s-send{min-height:48px;padding:0 18px;border:0;border-radius:var(--r-m);background:color-mix(in srgb,var(--ink) 9%,var(--surface));color:var(--ink);font-size:15px;font-weight:800;}
 .s-ord button{text-align:left;}
+.s-ord.pics{grid-template-columns:repeat(3,1fr);} .s-ord.pics button{padding:0 6px 12px;text-align:center;font-size:13px;line-height:1.5;line-break:strict;word-break:auto-phrase;display:flex;flex-direction:column;align-items:center;}
+.s-ord.pics img{width:calc(100% + 12px);aspect-ratio:4/5;object-fit:cover;margin:0 -6px 8px;border-radius:var(--r-m) var(--r-m) 8px 8px;}
 .s-ord [aria-pressed="true"],.s-go,.s-send{background:var(--ink);color:var(--base);}
 .s-go{width:100%;margin-top:14px;}
 .s-got{padding-top:12px;font-size:var(--fs-sub);font-weight:800;}

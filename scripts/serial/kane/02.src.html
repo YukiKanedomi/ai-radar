@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>大晦日までに、鐘をひとつ 第2回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第2回: ふちと肩を、指で引いて形を変える。
+   流れ: 丸太で撞く（鍋の音）→ ふちのつまみが出る → 引いて厚く → 撞く（音が変わる。肩のつまみも出る）→ いちばん厚いふちで撞くと終わり */
+const HOOK="あすは「うなり」を入れます。<br>ワーン、ワーンと響く音です。", RING="<br>丸太を引いて、鳴らそう。";
+let first=null, now=null;      // さいしょの音と、いまの音 {i, j, modes, p, t}
+let mine={i:0,j:0}, glow=0;    // 自分で決めた形 ／ 断面の光り方
+let listen=0, turn=0;          // 聞きくらべの最中か ／ 途中でさわったら番号を進めて、続きを止める
+
+/* ── つまみ: 指について伸び、はなすとゴムのように戻る ── */
+const knob=(more)=>({want:false,show:0,held:false,used:false,dx:0,dy:0,vx:0,vy:0,...more});
+const rim=knob({home(){const r=K.radius(0)*.707;return K.proj(-r,0,r);}, arrow:()=>[0,mine.i>3?-1:1], pull:(dx,dy)=>dy+Math.max(0,-dx)*.5, key:"i"});
+const kata=knob({home(){const y=K.geo.h*.8;return K.proj(-K.radius(y),y);}, arrow:()=>[mine.j>3?-1:1,0], pull:(dx,dy)=>dx+dy*.4, key:"j"});
+const soft=v=>90*Math.tanh(v/90), inBell=(x,y,a,b)=>{const g=K.geo,h=g.rim-g.crown;return x>g.left-12&&x<g.right-6&&y>g.crown+h*a&&y<g.crown+h*b;};
+function pullable(k,a,b){ let from=0,last=0,far=0; // a〜b は、つまみのほかに受ける場所（鐘の上から何割か）
+  K.touch({
+    hit(x,y){const [hx,hy]=k.home();return k.want&&(Math.hypot(x-hx,y-hy)<34||inBell(x,y,a,b));},
+    down(){k.held=true;k.used=true;from=last=mine[k.key];far=0;},
+    move(x,y,dx,dy){ k.dx=soft(dx);k.dy=soft(dy);far=Math.max(far,Math.hypot(dx,dy));if(far<6)return;
+      const v=K.clamp(from+k.pull(dx,dy)/28,0,4), s={...mine,[k.key]:v}; K.shape(s.i,s.j); // 28px 引くごとに1段
+      if(Math.round(v)!==last){last=Math.round(v);K.audio.play(K.modes(s.i,s.j),{gain:.16,lowpass:2400,span:1});} }, // 段が変わるたび、小さく鳴る
+    up(){ k.held=false; mine={...mine,[k.key]:far<6?Math.min(4,from+1):last}; K.shape(mine.i,mine.j); } // 軽くたたくと、1段だけ
+  }); }
+
+/* ── 形が決まったとき・撞いたとき ── */
+const low=s=>Math.log2(Math.min(...s.modes.map(m=>m.f)));                                  // いちばん低い音
+const mid=s=>{let a=0,b=0;for(const m of s.modes){const w=m.a*m.a/(1+(300/m.f)**4);a+=w*Math.log2(m.f);b+=w;}return a/b;}; // 小さなスピーカーで聞こえるあたり
+function than(a,b,who){ if(a.i===b.i&&a.j===b.j)return who+"と、同じ音。"; // 両方が同じ向きに変わったときだけ、高い・低いと言う（差が半音の半分より大きいとき）
+  const d=[low(a)-low(b),mid(a)-mid(b)]; return Math.min(...d)>.04?who+"より、高い音。":Math.max(...d)<-.04?who+"より、低い音。":who+"と、ちがう音。"; }
+K.on("shape",(i,j)=>{ if(listen)return; const was=now||first; K.keep({i,j});
+  if(was&&(was.i!==i||was.j!==j)){ K.log.call=true;
+    K.say((K.ended?"あすも、この形を使います。":i!==was.i?(i===4?"いちばん厚いふちです。":`ふちが、${i>was.i?"厚":"薄"}くなりました。`):`肩が、${j>was.j?"細":"太"}くなりました。`)+RING); } });
+K.on("strike",(p,s)=>{ const it={i:s.i,j:s.j,modes:s.modes,p,t:K.t};
+  if(listen===1){ first.p=p; first.t=K.t; return; }
+  if(listen){ now=it; return; }
+  if(!first){ first=it; rim.want=true; K.say(`まだ、${K.has("hikuku")?"大きな":""}鍋の音です。<br>ふちの丸を、下へ引こう。`); return; }
+  const was=now||first; now=it;
+  if(K.ended)K.say(than(it,was,"さっき")+"<br>あすも、この形を使います。");
+  else if(it.i===4){ K.say(than(it,first,"さいしょ")+"<br>ふちの厚い鐘に、なりました。"); K.wait(2000).then(finish); }
+  else{ if(it.i>0)kata.want=true; K.say(than(it,was,"さっき")+"<br>点線まで、ふちを厚くしよう。"); } });
+function finish(){ if(K.ended)return; rim.want=kata.want=true; K.keep(mine); K.end(); K.say(HOOK); K.button("さいしょの鐘と、聞きくらべる",compare); }
+
+/* ── 聞きくらべ: 鐘そのものが、さいしょの形にもどって鳴り、いまの形になって鳴る ── */
+async function compare(){ const me=++turn, go=async(n,s,text)=>{ listen=n; K.say(text); K.shape(s.i,s.j); await K.wait(450); if(me===turn)K.strike(.85); await K.wait(2500); return me===turn; };
+  if(await go(1,first,"さいしょの鐘の音。")&&await go(2,mine,"いまの鐘の音。")){ listen=0; K.say(HOOK); } }
+addEventListener("pointerdown",()=>{ turn++; if(listen){listen=0;K.shape(mine.i,mine.j);K.say(HOOK);} },true);
+
+/* ── 絵: 断面の光・目標の点線・つまみ・下の2本の線 ── */
+let aim=null;
+function goal(f){ const j=K.cur.j, done=K.cur.i>3.9; if(!aim||Math.abs(aim.j-j)>.01)aim={j,...K.form(4,j)}; // いちばん厚いふちの、内がわの線
+  f.save();f.setLineDash(done?[]:[4,4]);f.strokeStyle=done?"#FFD694":"rgba(255,240,214,.9)";f.lineWidth=done?2.2:1.6;
+  for(const s of[-1,1]){f.beginPath();f.moveTo(...K.proj(s*K.radius(0),0));for(let k=0;k<48&&aim.n[k*4+1]<aim.h*.32;k++)f.lineTo(...K.proj(s*aim.n[k*4],aim.n[k*4+1]));f.stroke();}f.restore(); }
+function drawKnob(f,k,dt,t){ k.show+=((k.want?1:0)-k.show)*Math.min(1,dt*9); if(k.show<.03)return;
+  if(!k.held)for(let n=0;n<3;n++){const h=dt/3;k.vx+=(-420*k.dx-15*k.vx)*h;k.vy+=(-420*k.dy-15*k.vy)*h;k.dx+=k.vx*h;k.dy+=k.vy*h;}
+  const [hx,hy]=k.home(),[ax,ay]=k.arrow(),c=t/1700%1,nudge=!k.used&&c<.4?14*Math.sin(c/.4*Math.PI):0,x=hx+k.dx+ax*nudge,y=hy+k.dy+ay*nudge,l=Math.hypot(x-hx,y-hy);
+  if(l>4){f.strokeStyle="rgba(241,180,92,.9)";f.lineWidth=Math.max(1.6,4.5-l/28);f.beginPath();f.moveTo(hx,hy);f.lineTo(x,y);f.stroke();}
+  if(!k.used){f.strokeStyle=`rgba(255,214,148,${.8*(1-c)})`;f.lineWidth=2;f.beginPath();f.arc(x,y,17+c*20,0,7);f.stroke();}
+  f.save();f.translate(x,y);f.scale(k.show,k.show);K.knob(0,0,ax,ay,k.held);f.restore(); }
+function row(f,s,name,y,color){ // 小さな断面・名前・音の線（波が細かいほど高い音）
+  K.section(f,{i:s.i,j:s.j,x:37,y:y+12,h:24,fill:`rgb(${color})`,stroke:`rgb(${color})`,width:.8}); f.fillStyle=`rgb(${color})`;f.font='600 12px "Hiragino Mincho ProN","Yu Mincho",serif';f.fillText(name,56,y+4.5);
+  K.line(f,{modes:s.modes,p:s.p,e:(K.t-s.t)/1000,x:112,w:K.W-136,y,h:11,color}); }
+K.on("front",(f,dt,t)=>{
+  glow+=((K.still||rim.held||kata.held?1:first&&!K.ended?.4:0)-glow)*Math.min(1,dt*7); const up=K.clamp((glow-.4)/.6,0,1);
+  if(glow>.02)K.section(f,{to:kata.want||up>.96?1:.34+.66*up,fill:`rgba(255,190,100,${.62*glow})`,stroke:`rgba(255,226,170,${.9*glow})`}); // 初めは、ふちだけ。引くと、光が上までのぼる
+  if(K.still)return; // 表紙は、断面の光っている鐘だけ
+  if(first&&!K.ended)goal(f);
+  const y=K.H-(K.ended?114:104); f.globalAlpha=1-.7*up; // 引いているあいだは、下の線をひかえめに
+  if(first)row(f,first,"さいしょ",y,"226,226,232"); if(now)row(f,now,"いま",y+31,"241,180,92"); f.globalAlpha=1;
+  drawKnob(f,kata,dt,t); drawKnob(f,rim,dt,t); });
+
+K.weight=null; K.log.hold=.23; // 重りと、撞く高さは、あとの回で変わる。ここでは使わない
+pullable(kata,-.05,.5); pullable(rim,.62,1.12);
+K.start({data:DATA,i:0,j:0,say:(K.news||"きょうは、形を変えます。")+"<br>丸太を引いて、はなす。"});
+window.__poster=()=>{ K.shape(3,2,true); glow=1; K.poster(); };
+window.__bot=async()=>{ const set=async(i,j)=>{mine={i,j};K.shape(i,j);await K.wait(650);};
+  await K.swing(.6); await K.wait(700); await set(2,1); await K.swing(.8); await K.wait(800); await set(4,2); await K.swing(1); await K.wait(2200); };
+</script></body></html>

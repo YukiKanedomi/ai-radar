@@ -2,6 +2,7 @@
 #   python -X utf8 scripts/serial/check.py <作品.html か .json> <出力フォルダ> [--fast] [--keep JSON] [--orders JSON] [--engine webkit]
 # 最後の1行が JSON の結果。ok が false なら出さない。Chrome は同時に1つだけ動かす（ほかの検査が終わるまで待つ）
 import sys, os, re, json, time, random, pathlib, threading, functools, http.server, argparse, msvcrt, subprocess
+from PIL import Image
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser(); ap.add_argument("src"); ap.add_argument("out"); ap.add_argument("--fast", action="store_true")
@@ -54,7 +55,7 @@ with sync_playwright() as p:
     c = b.new_context(viewport={"width": 390, "height": 740}, has_touch=True, device_scale_factor=2 if A.poster else 1, **({"is_mobile": True} if A.engine == "chromium" else {})); c.add_init_script(METER); g = c.new_page()
     g.on("request", lambda r: None if r.url.startswith((base, "data:", "blob:", "about:")) else bad.append("外への通信 " + r.url[:80]))
     g.goto(base + "/scripts/serial/check.html"); lap("起動")
-    def open_at(w, h, keep="{}"):  # 画面は1枚を使い回し、箱だけ開き直す。持ち越し（KEEP）のある人と、きょう初めて開いた人の両方を通す
+    def open_at(w, h, keep="{}", g=g):  # 画面は1枚を使い回し、箱だけ開き直す。持ち越し（KEEP）のある人と、きょう初めて開いた人の両方を通す
         g.set_viewport_size({"width": w, "height": h}); g.evaluate("([h,k,o])=>go(h,JSON.parse(k),JSON.parse(o))", [html, keep, A.orders]); s = time.time()
         while time.time() - s < 25 and not g.evaluate("LOG.some(m=>m.t==='ready')"): g.wait_for_timeout(100)
         f = next((x for x in g.frames if x is not g.main_frame), None)
@@ -81,8 +82,6 @@ with sync_playwright() as p:
         if json.dumps(state) == s0: bad.append("実演しても様子（__state）が変わらない")
         if not state.get("ended") or not g.evaluate("LOG.some(m=>m.t==='end')"): bad.append("最後（end）まで行かない")
         if g.evaluate("LOG.filter(m=>m.t==='end').length") > 1: note.append("end の合図が2回以上")
-        if not sounds: note.append("音を1度も鳴らしていない")
-        elif max([x for x in sounds if x is not None] or [1]) < .02: bad.append("音が小さすぎる")
         if took > 14: note.append(f"実演に{took:.0f}秒（PC が混んでいると延びる）")
         if fps and fps > 12: note.append(f"1コマの計算が重め（まん中の値 {fps}ミリ秒）")
         bad += [f"390 最後: {x}" for x in f.evaluate(TEXT)]; bad += ["赤字 " + x for x in dict.fromkeys(m["err"])]; keep = g.evaluate("LOG.filter(m=>m.t==='keep').at(-1)?.v||null"); lap("最初から最後まで")
@@ -96,19 +95,22 @@ with sync_playwright() as p:
                 g.wait_for_timeout(rnd.choice((0, 20, 90))); g.mouse.up(); g.wait_for_timeout(rnd.choice((10, 50, 140)))
             n1 = f.evaluate("__m.n"); g.wait_for_timeout(700); n2 = f.evaluate("__m.n"); g.screenshot(path=str(out / "yubi.png"))
             if n2 <= n1: bad.append("でたらめにさわると画面が固まる")
+            sounds += f.evaluate("__m.snd")  # 実演は指でさわった扱いにならず、音が出せないことがある。本物の指の分も数える
             if not f.evaluate("window.__state().ended"): bot(g, f)
             if not f.evaluate("window.__state().ended"): bad.append("でたらめにさわったあと、最後まで行けない")
             bad += ["でたらめな指で赤字 " + x for x in dict.fromkeys(f.evaluate("__m.err"))]; bad += [f"でたらめな指のあと: {x}" for x in f.evaluate(TEXT)]; lap("でたらめな指")
-            # 3. 小さい画面と大きい画面
-            for w, h in ((320, 540), (430, 900)):
-                f = open_at(w, h); bad += [f"{w}: {x}" for x in f.evaluate(TEXT)]; bot(g, f); g.wait_for_timeout(500); g.screenshot(path=str(out / f"w{w}.png")); bad += [f"{w} 最後: {x}" for x in f.evaluate(TEXT)]; bad += [f"{w} 赤字 {x}" for x in dict.fromkeys(f.evaluate("__m.err"))]; lap(f"大きさ{w}")
+            # 3. 小さい画面と、大きい画面（こちらは iPhone と同じ3倍の細かさで。まん中を実物大で切り取り、粗さを見る）
+            g3 = b.new_context(viewport={"width": 430, "height": 900}, has_touch=True, device_scale_factor=3, **({"is_mobile": True} if A.engine == "chromium" else {})); g3.add_init_script(METER); g3 = g3.new_page(); g3.goto(base + "/scripts/serial/check.html")
+            for w, h, g in ((320, 540, g), (430, 900, g3)):
+                f = open_at(w, h, g=g); bad += [f"{w}: {x}" for x in f.evaluate(TEXT)]; bot(g, f); g.wait_for_timeout(500); g.screenshot(path=str(out / f"w{w}.png")); g is g3 and Image.open(out / "w430.png").convert("RGB").crop((95, 900, 1195, 2000)).save(out / "komakai.png"); bad += [f"{w} 最後: {x}" for x in f.evaluate(TEXT)]; bad += [f"{w} 赤字 {x}" for x in dict.fromkeys(f.evaluate("__m.err"))]; lap(f"大きさ{w}")
+        if not sounds: note.append("音を1度も鳴らしていない")
+        elif max([x for x in sounds if x is not None] or [1]) < .02: bad.append("音が小さすぎる")
     except StopIteration: pass
     except Exception as e: bad.append("検査の途中で止まった: " + str(e).split("\n")[0][:200])
     if pid: subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
     else: b.close()
     lap("閉じる")
 dog.cancel(); srv.shutdown()
-from PIL import Image
 ims = [Image.open(out / f"{i}.png").convert("RGB") for i in range(5) if (out / f"{i}.png").exists()]
 if ims:
     s = Image.new("RGB", (400 * len(ims) - 10, 740), "white"); [s.paste(x, (i * 400, 0)) for i, x in enumerate(ims)]; s.save(out / "sheet.png")

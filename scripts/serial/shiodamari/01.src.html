@@ -1,0 +1,239 @@
+<!--say:真昼の潮だまりを、真上から見ています。ふれると波紋が広がり、底に落ちた光の網が揺れます。-->
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>潮だまりに、指をひたす 第1回</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#3b3a3c;color:#FFFCF2;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+ font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
+#say{position:fixed;margin:0;left:16px;right:16px;top:calc(20px + env(safe-area-inset-top));text-align:center;font-size:min(18px,4.7vw);line-height:1.75;font-weight:600;letter-spacing:.03em;white-space:nowrap;pointer-events:none;
+ text-shadow:0 0 3px rgba(22,26,28,.9),0 1px 10px rgba(22,26,28,.95),0 0 22px rgba(22,26,28,.8)}
+#hint{position:fixed;left:0;top:0;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;pointer-events:none;
+ background:radial-gradient(circle,rgba(255,255,255,.92) 0,rgba(255,255,255,.55) 45%,rgba(255,255,255,0) 72%);transition:opacity .3s}
+</style></head><body>
+<canvas id="c"></canvas><div id="hint"></div>
+<p id="say">水面に、指をひたす。</p>
+<script>
+const $=q=>document.querySelector(q), send=m=>{try{parent.postMessage({serial:1,...m},"*")}catch(e){}};
+const cv=$("#c"), hint=$("#hint"), NEED=12, MOUND=[.18,.22];
+const gl=cv.getContext("webgl",{alpha:false,antialias:false});
+let W,H,R=Math.min(1.75,window.devicePixelRatio||1);
+
+/* ── 絵のもと: 岩と砂は最初に1度だけ描いておき、毎コマは水と光だけを計算する ── */
+const VS=`attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}`;
+const COMMON=`precision highp float;varying vec2 uv;uniform float asp;
+float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+vec2 h2(vec2 p){return vec2(h1(p),h1(p+vec2(19.7,7.3)));}
+`;
+/* 岩は、深い所では砂の下へ沈める（底の中ほどに、離れた小石の影を残さない） */
+const BAKE=COMMON+`uniform vec4 pool;
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
+const mat2 RO=mat2(.8,.6,-.6,.8);
+float fb(vec2 p){vec2 a=RO*p,b=RO*a*2.1+3.,c=RO*b*2.05+7.;return ns(a)*.52+ns(b)*.30+ns(c)*.18;}
+float shore(vec2 p){vec2 c=p-pool.xy+vec2(.0001);vec2 q=c/pool.zw;float t=atan(q.y,q.x);
+ float r=1.+.04*sin(2.*t+.6)+.045*sin(3.*t+2.1)+.03*sin(5.*t+.4);q=abs(q);
+ float d=max(pow(pow(q.x,2.6)+pow(q.y,2.6),1./2.6)/r,.001);return length(c)*(1.-1./d);}
+float dome(vec2 p){p*=5.2;vec2 i=floor(p),f=fract(p);float a=9.;
+ for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){vec2 g=vec2(float(j),float(k));vec2 o=g+.15+.7*h2(i+g)-f;a=min(a,dot(o,o));}return 1.-a*1.1;}
+float rock(vec2 p){float s=shore(p);return s*2.6+(dome(p)-.6)*.40+(fb(p*11.)-.5)*.13-.5*smoothstep(.16,.30,-s);}
+float sand(vec2 p){return -.30-.50*smoothstep(0.,.42,-shore(p))+.007*sin(p.y*58.+p.x*14.+fb(p*4.)*9.);}
+float hgt(vec2 p){return max(rock(p),sand(p));}
+void main(){vec2 p=uv*vec2(1.,asp);float r=rock(p),s=sand(p),h=max(r,s),e=.004;
+ vec3 n=normalize(vec3((h-hgt(p+vec2(e,0.)))/e*.28,(h-hgt(p+vec2(0.,e)))/e*.28,1.));
+ vec3 L=normalize(vec3(-.45,-.6,.95));float df=max(dot(n,L),0.);
+ float gr=h1(floor(gl_FragCoord.xy))-.5;
+ vec3 rc=mix(vec3(.27,.27,.30),vec3(.53,.48,.43),smoothstep(.25,.75,fb(p*6.+2.)));
+ rc*=.90+.20*fb(p*46.);rc*=(.24+.95*df)*mix(.5,1.,smoothstep(0.,.6,dome(p)));
+ rc*=mix(.58,1.,smoothstep(0.,.15,h));
+ vec3 sc=vec3(.98,.945,.87)*(.32+.80*df)*(1.+gr*.07);
+ float sh=smoothstep(.02,.40,hgt(p+L.xy*.08)-h);sc*=1.-.42*sh;
+ gl_FragColor=vec4(mix(sc,rc,smoothstep(-.015,.045,r-s)),clamp(-h,0.,1.));}`;
+/* ふくらみ: m=高さ、sd=日なたと日かげ、ms=右下へ落ちる影、calm=まわりの光の網を静める度合い */
+const WATER=COMMON+`uniform sampler2D bk,sm,cs;uniform float T,L,bump;uniform vec2 bp;
+float net(vec2 p,float t){p+=.22*vec2(sin(p.y*1.7+t*.6),sin(p.x*1.5-t*.5));vec2 i=floor(p),f=fract(p);float a=9.,b=9.;
+ for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){vec2 g=vec2(float(j),float(k));vec2 o=.5+.4*sin(t+6.283*h2(i+g));float d=length(g+o-f);
+  if(d<a){b=a;a=d;}else if(d<b){b=d;}}
+ float e=b-a;return exp(-e*9.)*.85+exp(-e*2.6)*.32;}
+vec4 base(vec2 u){return texture2D(bk,vec2(u.x,1.-u.y));}
+void main(){vec2 w=uv*vec2(1.,asp);vec4 s=texture2D(sm,uv),c=texture2D(cs,uv),R0=base(uv);
+ vec2 g=(s.xy-.50196)*1.275;float lap=(s.w-.50196)*.85;
+ g+=.011*vec2(sin(w.y*21.+T*1.1)+sin(w.x*13.-T*.8),sin(w.x*19.-T*.9)+sin(w.y*15.+T*.7));
+ vec2 r=uv+g*vec2(1.,1./asp)*.18*R0.a;vec2 q=r*vec2(1.,asp);float lit=c.z;
+ vec2 e=(q-bp)/vec2(.15,.135);float d=length(e),f=max(0.,1.-d*d),m=f*f*bump;
+ vec4 B=base(r-e*m*.045*vec2(1.,1./asp));
+ vec3 n=normalize(vec3(e*f*2.*bump,1.));
+ float sd=clamp(dot(n,vec3(-.372,-.496,.785))/.785,.40,1.22);
+ float ms=(1.-smoothstep(.55,1.05,length(e-vec2(.30,.40))))*smoothstep(.6,1.,d)*bump;
+ float calm=(1.-smoothstep(.9,1.7,d))*bump;
+ vec2 cp=q-(c.xy-.50196)*.247+g*.22-e*m*.045;
+ float a=net(cp*6.,T*.55),b=net(cp*10.5+4.,T*.7+2.);
+ float ca=mix(a,a*.62+b*.6+a*b*.7,lit)*clamp(1.-lap*4.5,.3,2.4);
+ ca=mix(ca,.42,calm*.74);
+ vec3 col=B.rgb*mix(vec3(1.),vec3(1.14,.97,.88),m)*sd*(1.-.42*ms);
+ col*=mix(.50,.63,lit)+ca*mix(.26,.80,lit)*vec3(1.,.98,.86);
+ float dp=B.a*(1.-.5*m);
+ col*=exp(-dp*vec3(1.05,.24,.30));
+ col+=vec3(.01,.13,.17)*(1.-exp(-dp*1.2))*mix(.7,1.,lit);
+ float sl=dot(g,vec2(.6,.8));
+ col*=1.-.30*smoothstep(.03,.30,-sl);
+ col+=vec3(.85,1.,.97)*(smoothstep(.05,.30,sl)*.36+s.z*.34);
+ float k=smoothstep(.0,.05,R0.a+dot(g,vec2(.5))*.08);
+ col=mix(R0.rgb*mix(.88,1.04,L),col,k)+k*(1.-k)*.45*vec3(.85,1.,.95);
+ col*=mix(.88,1.,L)*(1.-.34*(1.-smoothstep(.10,.32,w.y)));
+ gl_FragColor=vec4(col,1.);}`;
+let pB,pW,U={},tS,tC,tB,fB;
+function prog(fs){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fs]]){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);
+  if(!gl.getShaderParameter(x,gl.COMPILE_STATUS)&&!gl.isContextLost())throw Error(gl.getShaderInfoLog(x));gl.attachShader(p,x);}
+  gl.bindAttribLocation(p,0,"p");gl.linkProgram(p);return p;}
+function tex(w,h,d){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,d||null);return t;}
+function initGL(){pB=prog(BAKE);pW=prog(WATER);for(const n of["bk","sm","cs","asp","T","L","bump","bp"])U[n]=gl.getUniformLocation(pW,n);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);fB=gl.createFramebuffer();tB=tS=tC=null;}
+const pool={x:0,y:0,a:1,b:1};
+function bake(w,h){const t=tex(w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,fB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  gl.viewport(0,0,w,h);gl.useProgram(pB);gl.uniform1f(gl.getUniformLocation(pB,"asp"),H/W);
+  gl.uniform4f(gl.getUniformLocation(pB,"pool"),pool.x/W,pool.y/W,pool.a/W,pool.b/W);gl.bindTexture(gl.TEXTURE_2D,null);gl.drawArrays(gl.TRIANGLES,0,3);return t;}
+
+/* ── 水面: 細かいます目で波を計算する。岩のます目では跳ね返る ── */
+let cell,GW,GH,M,h,v,Tr,sb,sc,src=[];
+/* ── 光: 粗います目。網の押され具合(px,py)と、日ざしの届き具合(li) ── */
+const CW=36;let CH,px,py,li,tg,cb,cc;
+const taps=[];
+function size(){
+  W=Math.max(50,innerWidth);H=Math.max(50,innerHeight);
+  const top=100,bot=26;pool.x=W/2;pool.y=(top+H-bot)/2;pool.a=W*.465;pool.b=Math.max(20,(H-top-bot)/2);
+  cell=Math.sqrt(W*H/34000);GW=Math.round(W/cell);GH=Math.round(H/cell);const n=GW*GH;
+  M=new Uint8Array(n);h=new Float32Array(n);v=new Float32Array(n);Tr=new Float32Array(n);src=[];
+  sb=new Uint8Array(n*4);sc=new Uint8ClampedArray(sb.buffer);
+  for(let i=0;i<n;i++){sb[i*4]=sb[i*4+1]=sb[i*4+3]=128;}
+  for(const t of[tB,tS,tC])if(t)gl.deleteTexture(t);
+  const small=bake(GW,GH),pix=new Uint8Array(n*4);gl.readPixels(0,0,GW,GH,gl.RGBA,gl.UNSIGNED_BYTE,pix);
+  for(let j=1;j<GH-1;j++)for(let i=1;i<GW-1;i++)M[j*GW+i]=pix[((GH-1-j)*GW+i)*4+3]>8?1:0;
+  tB=bake(Math.round(W*R),Math.round(H*R));gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteTexture(small);
+  CH=Math.max(4,Math.round(CW*H/W));const m=CW*CH;px=new Float32Array(m);py=new Float32Array(m);li=new Float32Array(m);tg=new Float32Array(m);
+  cb=new Uint8Array(m*4);cc=new Uint8ClampedArray(cb.buffer);
+  for(const p of taps)shine(pool.x+p[0]*pool.a,pool.y+p[1]*pool.b);
+  if(ended)tg.fill(1);li.set(tg);
+  tS=tex(GW,GH,sb);tC=tex(CW,CH,cb);buffer();
+  hint.style.left=pool.x+"px";hint.style.top=pool.y+"px";
+}
+function buffer(){cv.width=Math.round(W*R);cv.height=Math.round(H*R);}
+const wet=(x,y)=>{const i=Math.floor(x/cell),j=Math.floor(y/cell);return i>0&&j>0&&i<GW-1&&j<GH-1&&M[j*GW+i]===1;};
+function near(x,y){for(let n=0;n<50&&!wet(x,y);n++){x+=(pool.x-x)*.06;y+=(pool.y-y)*.06;}return[x,y];}
+function drop(x,y,amp){if(src.length<24)src.push({x:x/cell-.5,y:y/cell-.5,a:0,amp});}
+function step(){
+  for(const s of src){const f=s.amp*Math.sin(.35*s.a)*(1-s.a/54);s.a++;const X=Math.round(s.x),Y=Math.round(s.y);
+    for(let j=Math.max(1,Y-5);j<=Math.min(GH-2,Y+5);j++)for(let i=Math.max(1,X-5);i<=Math.min(GW-2,X+5);i++){const dx=i-s.x,dy=j-s.y;v[j*GW+i]-=f*Math.exp(-(dx*dx+dy*dy)/5);}}
+  if(src.length&&src[0].a>=54)src=src.filter(s=>s.a<54);
+  for(let j=1;j<GH-1;j++)for(let i=j*GW+1,e=j*GW+GW-1;i<e;i++){if(!M[i])continue;const c=h[i];
+    v[i]=(v[i]+.25*(M[i-1]*(h[i-1]-c)+M[i+1]*(h[i+1]-c)+M[i-GW]*(h[i-GW]-c)+M[i+GW]*(h[i+GW]-c)))*.992;}
+  for(let i=0;i<h.length;i++)if(M[i])h[i]=(h[i]+v[i])*.999;
+}
+function pack(dt){const k=Math.exp(-dt/1.3);
+  for(let j=1;j<GH-1;j++)for(let i=j*GW+1,e=j*GW+GW-1;i<e;i++){if(!M[i])continue;const c=h[i],l=M[i-1]?h[i-1]:c,r=M[i+1]?h[i+1]:c,u=M[i-GW]?h[i-GW]:c,d=M[i+GW]?h[i+GW]:c,o=i*4;
+    Tr[i]*=k;sc[o]=128+(r-l)*100;sc[o+1]=128+(d-u)*100;sc[o+2]=Tr[i]*255;sc[o+3]=128+(l+r+u+d-4*c)*300;}}
+/* さわった所に日ざしが差す */
+function shine(x,y){for(let j=0,i=0;j<CH;j++)for(let k=0;k<CW;k++,i++){const dx=(k+.5)/CW-x/W,dy=((j+.5)/CH*H-y)/W;tg[i]=Math.min(1,tg[i]+.75*Math.exp(-(dx*dx+dy*dy)/.0625));}}
+/* 光の網を押す。mx,my が 0 なら、外へひろげる */
+function shove(x,y,mx,my){const lim=.115,ring=!mx&&!my;
+  for(let j=0,i=0;j<CH;j++)for(let k=0;k<CW;k++,i++){const dx=(k+.5)/CW-x/W,dy=((j+.5)/CH*H-y)/W,q=dx*dx+dy*dy;if(q>.16)continue;
+    if(ring){const r=Math.sqrt(q)+.001,f=.06*Math.min(1,r/.05)*Math.exp(-q/.026);px[i]+=dx/r*f;py[i]+=dy/r*f;}
+    else{const f=.4*Math.exp(-q/.012);px[i]+=mx/W*f;py[i]+=my/W*f;}
+    const m=Math.hypot(px[i],py[i]);if(m>lim){px[i]*=lim/m;py[i]*=lim/m;}}}
+function light(dt,now){const k=Math.exp(-dt/1.1),q=1-Math.exp(-dt*1.9),rad=done?(now-done)/1000*1.1:-1;
+  for(let j=0,i=0;j<CH;j++)for(let c=0;c<CW;c++,i++){
+    if(rad>0&&tg[i]<1&&Math.hypot((c+.5)/CW-last[0]/W,((j+.5)/CH*H-last[1])/W)<rad)tg[i]=1;
+    px[i]*=k;py[i]*=k;li[i]+=(tg[i]-li[i])*q;}}
+function packLight(){for(let i=0;i<px.length;i++){const o=i*4;cc[o]=128+px[i]*1032.5;cc[o+1]=128+py[i]*1032.5;cc[o+2]=li[i]*255;cc[o+3]=255;}}
+
+/* ── 進みぐあいと言葉 ── */
+let count=0,done=0,ended=false,last=[0,0],slid=0,touched=false,clock=3,glow=0,bump=0,bumpTo=0,frozen=false,quiet=false;
+function say(t){const s=$("#say");if(quiet||s.innerHTML===t)return;s.innerHTML=t;if(s.animate)s.animate([{opacity:0},{opacity:1}],{duration:600,easing:"ease-out"});}
+function add(x,y){
+  if(done)return;count++;last=[x,y];
+  taps.push([+((x-pool.x)/pool.a).toFixed(2),+((y-pool.y)/pool.b).toFixed(2)]);shine(x,y);
+  if(count===1)say("光の網が、ゆれました。<br>べつの所も、どうぞ。");
+  if(count===4)say(slid>60?"さわった所に、<br>日ざしが差していきます。":"そのまますべらせると、<br>細い跡が残ります。");
+  if(count===8)say("日ざしが、深くなりました。<br>あと少し、ひたして。");
+  if(count>=NEED){done=performance.now();say("光が、端まで届きます。");setTimeout(()=>{bumpTo=1;},900);setTimeout(finish,2000);}
+}
+function finish(){if(ended)return;ended=true;say("砂に、ふくらみがひとつ。<br>あすは、底の砂を払えます。");
+  send({t:"keep",v:{...(window.KEEP||{}),mound:MOUND,taps:taps.slice(0,NEED)}});send({t:"end"});}
+
+/* ── 指 ── */
+const fingers=new Map();
+function down(id,x,y){if(!touched){touched=true;hint.style.opacity=0;send({t:"touch"});}
+  fingers.set(id,{x,y,run:0,plip:0});const p=near(x,y);drop(p[0],p[1],.17);shove(p[0],p[1],0,0);add(p[0],p[1]);}
+function move(id,x,y){const f=fingers.get(id);if(!f)return false;const dx=x-f.x,dy=y-f.y,d=Math.hypot(dx,dy);if(d<1.5)return false;
+  const n=Math.min(200,Math.ceil(d/cell));for(let k=1;k<=n;k++){const X=f.x+dx*k/n,Y=f.y+dy*k/n;if(wet(X,Y))stroke(X/cell-.5,Y/cell-.5);}
+  f.x=x;f.y=y;if(!wet(x,y))return false;
+  shove(x,y,dx,dy);slid+=d;f.run+=d;f.plip+=d;
+  if(f.run>110){f.run=0;add(x,y);}
+  if(f.plip>44){f.plip=0;return true;}return false;}
+function stroke(x,y){const X=Math.round(x),Y=Math.round(y);
+  for(let j=Math.max(1,Y-3);j<=Math.min(GH-2,Y+3);j++)for(let i=Math.max(1,X-3);i<=Math.min(GW-2,X+3);i++){const q=(i-x)*(i-x)+(j-y)*(j-y),o=j*GW+i;if(!M[o])continue;
+    v[o]-=.07*Math.exp(-q/2.5);Tr[o]=Math.max(Tr[o],Math.exp(-q/1.1));}}
+
+/* ── 音: 小さな泡の音を、その場で計算して作る。高さと消え方は、耳で選んだ仮の値 ── */
+let ac,bus,noise;
+function wake(){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+  if(!ac){try{ac=new C();}catch(e){return;}
+    bus=ac.createGain();bus.gain.value=.8;bus.connect(ac.destination);const dl=ac.createDelay(1),fb=ac.createGain(),wetG=ac.createGain();dl.delayTime.value=.14;fb.gain.value=.3;wetG.gain.value=.28;
+    bus.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(wetG);wetG.connect(ac.destination);
+    noise=ac.createBuffer(1,Math.floor(ac.sampleRate*.12),ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);}
+  if(ac.state!=="running"){const r=ac.resume();if(r&&r.catch)r.catch(()=>{});}}
+function bubble(at,f,vol,len,pan){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(f,at);o.frequency.exponentialRampToValueAtTime(f*1.8,at+len*.7);
+  g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(vol,at+.006);g.gain.exponentialRampToValueAtTime(.0001,at+len);
+  o.connect(g);if(ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=pan;g.connect(p);p.connect(bus);}else g.connect(bus);o.start(at);o.stop(at+len+.02);}
+function plip(x,y,big){if(!ac)return;const t=ac.currentTime+.005,f=(400+430*(1-y/H))*(.94+Math.random()*.12)*(big?1:1.7),pan=Math.max(-.7,Math.min(.7,(x/W-.5)*1.4));
+  bubble(t,f,big?.34:.07,big?.17:.08,pan);
+  if(big){bubble(t+.075,f*1.5,.12,.12,pan);const s=ac.createBufferSource(),l=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise;l.type="lowpass";l.frequency.value=1500;g.gain.value=.12;s.connect(l);l.connect(g);g.connect(bus);s.start(t);}}
+
+addEventListener("pointerdown",e=>{if(frozen)return;wake();down(e.pointerId,e.clientX,e.clientY);plip(e.clientX,e.clientY,true);});
+addEventListener("pointermove",e=>{if(frozen)return;if(move(e.pointerId,e.clientX,e.clientY))plip(e.clientX,e.clientY,false);});
+const lift=e=>{if(fingers.delete(e.pointerId)&&ac)wake();};
+addEventListener("pointerup",lift);addEventListener("pointercancel",lift);
+addEventListener("contextmenu",e=>e.preventDefault());
+
+/* ── 毎コマ ── */
+function draw(){gl.viewport(0,0,cv.width,cv.height);gl.useProgram(pW);
+  gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tC);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,CW,CH,gl.RGBA,gl.UNSIGNED_BYTE,cb);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tS);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,GW,GH,gl.RGBA,gl.UNSIGNED_BYTE,sb);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tB);
+  gl.uniform1i(U.bk,0);gl.uniform1i(U.sm,1);gl.uniform1i(U.cs,2);gl.uniform1f(U.asp,H/W);gl.uniform1f(U.T,clock);gl.uniform1f(U.L,glow);gl.uniform1f(U.bump,bump);
+  gl.uniform2f(U.bp,(pool.x+MOUND[0]*pool.a)/W,(pool.y+MOUND[1]*pool.b)/W);gl.drawArrays(gl.TRIANGLES,0,3);}
+let pt=0,acc=0,shown=false,fr=0,ft=0,hp=1;
+function loop(t){requestAnimationFrame(loop);if(gl.isContextLost())return;
+  const raw=pt?(t-pt)/1000:.016,dt=Math.max(0,Math.min(.05,raw));pt=t;
+  if(!frozen){clock+=dt;acc+=dt*120;let n=Math.min(6,Math.floor(acc));acc=Math.min(1,acc-n);while(n-->0)step();
+    light(dt,performance.now());pack(dt);packLight();
+    /* ふくらみは実際の時間で育てる。重い端末でも、言葉が出るころには見えている */
+    glow+=(Math.min(1,count/NEED)-glow)*(1-Math.exp(-dt*1.6));bump+=(bumpTo-bump)*(1-Math.exp(-Math.max(0,Math.min(1,raw))*2.2));
+    if(!touched){const a=(clock%2.4)/2.4;if(a<hp)drop(pool.x,pool.y,.10);hp=a;const s=a<.12?.7+a*2.5:1+Math.min(.25,(a-.12)*.6);hint.style.transform=`scale(${s})`;hint.style.opacity=a<.12?1:Math.max(.35,1-(a-.12)*1.1);}}
+  /* 重い端末では、絵の細かさを少し下げて、なめらかさを守る */
+  if(raw<.5){fr++;ft+=raw;}if(fr>=14){if(ft/fr>.026&&R>.6&&!frozen){R=Math.max(.6,R*.8);buffer();}fr=0;ft=0;}
+  draw();if(!shown){shown=true;send({t:"ready"});}}
+
+cv.addEventListener("webglcontextlost",e=>e.preventDefault());
+cv.addEventListener("webglcontextrestored",()=>{initGL();size();});
+addEventListener("resize",()=>{if(!gl.isContextLost()&&!frozen)size();});
+initGL();size();requestAnimationFrame(loop);
+
+/* ── 検査と表紙 ── */
+window.__state=()=>({ended,touches:count,slid:Math.round(slid),light:+(li.reduce((a,b)=>a+b,0)/li.length).toFixed(3),mound:+bump.toFixed(2)});
+window.__bot=async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),P=[[0,-.1],[-.5,-.5],[.5,-.4],[-.45,.3],[.5,.45],[0,.65],[.1,-.7],[-.55,0],[.55,.05],[-.3,.6],[.3,.2],[0,-.35]];
+  for(let i=0;i<30&&!done;i++){const p=P[i%P.length],x=pool.x+p[0]*pool.a,y=pool.y+p[1]*pool.b;down("bot",x,y);
+    if(i%4===2)for(let k=1;k<=5;k++){await wait(16);move("bot",x-k*9,y+k*7);}
+    fingers.delete("bot");await wait(250);}
+  while(!ended)await wait(50);};
+// 表紙: 波紋がいくつか重なり、光の網が一面に広がった一瞬で止める
+window.__poster=()=>{quiet=true;touched=true;$("#say").style.display="none";hint.style.display="none";fingers.clear();
+  src=[];h.fill(0);v.fill(0);Tr.fill(0);px.fill(0);py.fill(0);li.fill(1);tg.fill(1);glow=1;bump=0;
+  const at=(a,b)=>[pool.x+a*pool.a,pool.y+b*pool.b],run=n=>{while(n-->0)step();};
+  let p=at(-.22,-.2);drop(p[0],p[1],.2);run(62);p=at(.42,.18);drop(p[0],p[1],.18);run(52);shove(p[0],p[1],0,0);
+  pack(0);packLight();clock=7.3;frozen=true;draw();};
+</script></body></html>

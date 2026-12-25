@@ -1,0 +1,319 @@
+<!--say:1階だけの、小さな紙の塔が建ちました。板をかたむけると玉がころがり、窓に灯りがともります。-->
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>玉がとおる、紙の塔 第1回</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#cfe3e2;color:#2b434d;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+ font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%}
+#lit{opacity:0}
+#say{position:fixed;margin:0;left:22px;right:22px;top:calc(20px + env(safe-area-inset-top));font-size:min(18px,4.8vw);line-height:1.8;font-weight:600;letter-spacing:.02em;white-space:nowrap;pointer-events:none}
+</style></head><body>
+<canvas id="bg"></canvas><canvas id="lit"></canvas><canvas id="mv"></canvas><canvas id="fr"></canvas>
+<p id="say">板のはしを、<br>上へ、下へ。</p>
+<script>
+const $=q=>document.querySelector(q), TAU=Math.PI*2, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const send=m=>{try{parent.postMessage({serial:1,...m},"*")}catch(e){}};
+const cv={bg:$("#bg"),lit:$("#lit"),mv:$("#mv"),fr:$("#fr")}, cx={};
+for(const k in cv)cx[k]=cv[k].getContext("2d");
+const c=cx.mv;
+let W,H,R,sc,CX,GY,poster=false;
+
+/* ── 塔の寸法。地面が y=0、上がマイナス。まん中が x=0 ── */
+const BR=11, BY=-190, L=92, TH=3.5, RR=BR+TH, WALL=103, G=620, MAXA=.42;
+const SX=38, SY=-78, SK=44/78, AL=Math.atan(SK), CA=Math.cos(AL), SA=Math.sin(AL);
+const TOPY=-353, SEG=16, SW=2*L/SEG;
+
+/* ── 音: 木をたたく音と、灯りの音。どちらも計算で作る（消え方は仮の値） ── */
+let ac=null,wood=null,bell=null,held=false;
+function tone(len,parts,click){
+  const sr=ac.sampleRate,N=Math.floor(sr*len),b=ac.createBuffer(1,N,sr),d=b.getChannelData(0);
+  for(let i=0;i<N;i++){const t=i/sr;let v=0;for(const p of parts)v+=p[1]*Math.exp(-t/p[2])*Math.sin(TAU*p[0]*t);
+    if(click)v+=(Math.random()*2-1)*.35*Math.exp(-t/.003);
+    d[i]=v*Math.min(1,t/.001)*Math.min(1,(N-i)/(sr*.02));}
+  return b;
+}
+function wake(){
+  if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+    try{ac=new C();wood=tone(.36,[[430,.6,.055],[1187,.28,.026],[2320,.12,.012]],true);bell=tone(1.6,[[523,.5,.42],[1046,.16,.26],[1569,.06,.16]],false);}catch(e){ac=null;return;}}
+  if(ac.state!=="running"){const r=ac.resume();if(r&&r.catch)r.catch(()=>{});}
+}
+function play(buf,rate,vol,delay,hold){
+  if(!ac||!buf)return;
+  // 音の出口がまだ開いていないときは、さわった音を1つだけ預ける。開いたらすぐ鳴る
+  if(ac.state==="running")held=false;else{if(!hold||held)return;held=true;}
+  const s=ac.createBufferSource(),g=ac.createGain();s.buffer=buf;s.playbackRate.value=rate;g.gain.value=vol;
+  s.connect(g);g.connect(ac.destination);s.start(ac.currentTime+(delay||0));
+}
+const tap=high=>play(wood,high?1.25:.9,.42,0,true); // さわった音。上の玉は高く、板は低く
+const STEPS=[1,1.125,1.25,1.5,1.667,2,2.25,2.5];
+function knock(v,k){ // 速いほど、高く大きく
+  const q=clamp(Math.abs(v)/200,0,1);
+  play(wood,.72*STEPS[Math.min(7,Math.floor(q*8))],(.1+.38*q)*k);
+}
+
+/* ── 紙を切る道具 ── */
+let rs=11;const rnd=()=>(rs=(rs*16807)%2147483647)/2147483647;
+function line(g,p){ // はさみで切ったように、長い辺をほんの少しゆらす
+  g.beginPath();
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],n=Math.floor(Math.hypot(b[0]-a[0],b[1]-a[1])/44);
+    if(i)g.lineTo(a[0],a[1]);else g.moveTo(a[0],a[1]);
+    for(let j=1;j<=n;j++){const t=j/(n+1);g.lineTo(a[0]+(b[0]-a[0])*t+(rnd()-.5)*1.1,a[1]+(b[1]-a[1])*t+(rnd()-.5)*1.1);}}
+  g.closePath();
+}
+function cut(g,p,col,d){
+  const u=R*sc;g.save();g.shadowColor="rgba(30,46,54,.36)";g.shadowBlur=d*1.7*u;g.shadowOffsetX=d*.45*u;g.shadowOffsetY=d*.7*u;
+  g.fillStyle=col;line(g,p);g.fill();g.restore();
+  g.strokeStyle="rgba(255,255,255,.38)";g.lineWidth=.8;g.stroke();
+}
+const disc=(x,y,r,n)=>Array.from({length:n||40},(_,i)=>[x+r*Math.cos(i/(n||40)*TAU),y+r*Math.sin(i/(n||40)*TAU)]);
+function arch(x,hw,top,bot){const p=[[x-hw,bot]];for(let i=0;i<=14;i++){const a=Math.PI+i/14*Math.PI;p.push([x+hw*Math.cos(a),top+hw+hw*Math.sin(a)]);}p.push([x+hw,bot]);return p;}
+function piece(sd,out,top,h,io,t){ // 塔の断面の、左か右の1枚
+  const p=[[out,-20],[out,top],[h,top],[h,t]];
+  for(let i=0;i<=8;i++){const a=-Math.PI/2+i/8*Math.PI/2;p.push([io-18+18*Math.cos(a),t+18+18*Math.sin(a)]);}
+  p.push([io,-20]);return p.map(q=>[q[0]*sd,q[1]]);
+}
+const flat=g=>g.setTransform(R,0,0,R,0,0), tower=g=>g.setTransform(R*sc,0,0,R*sc,R*CX,R*GY);
+function grain(g,n){flat(g);g.save();g.globalCompositeOperation="source-atop";
+  for(let i=0;i<n;i++){g.fillStyle=rnd()<.5?"rgba(255,255,255,.13)":"rgba(70,70,60,.06)";g.fillRect(rnd()*W,rnd()*H,1+rnd()*2.4,.7+rnd()*.8);}g.restore();}
+
+/* ── 色紙の窓 ── */
+const PANE=["#ff9d6e","#ffd76a","#8fd6c1","#ff8d99","#ffe9a6","#9cc9f0"];
+function panes(g,x,flip){
+  g.save();line(g,arch(x,24,-296,-230));g.clip();
+  for(let r=0;r<3;r++)for(let k=0;k<2;k++){g.fillStyle=PANE[(r*2+(flip?1-k:k)+(flip?3:0))%6];g.fillRect(x-24+k*24,-296+r*22,24.5,22.5);}
+  g.restore();
+}
+function bars(g,x){g.strokeStyle="#fbf4e4";g.lineWidth=2.6;g.beginPath();g.moveTo(x,-296);g.lineTo(x,-230);g.moveTo(x-24,-274);g.lineTo(x+24,-274);g.moveTo(x-24,-252);g.lineTo(x+24,-252);g.stroke();}
+
+/* ── 動かない絵は、先に1度だけ描いておく ── */
+function paintBack(){
+  const g=cx.bg;rs=11;flat(g);
+  const s=g.createLinearGradient(0,0,0,H);s.addColorStop(0,"#bcdde3");s.addColorStop(.62,"#eef0e0");s.addColorStop(1,"#f6e9cc");g.fillStyle=s;g.fillRect(0,0,W,H);
+  const sx=W*.84,sy=GY-sc*372;
+  cut(g,disc(sx,sy,52),"#f3efd6",3);cut(g,disc(sx,sy,38),"#fdf3cb",3);cut(g,disc(sx,sy,25),"#ffe9a0",3);
+  const cloud=(x,y,k)=>{const p=[[x-46*k,y]];[[-30,-15,15],[-4,-24,20],[24,-13,14]].forEach(q=>{for(let i=0;i<=9;i++){const a=Math.PI*(1+i/9);p.push([x+(q[0]+q[2]*Math.cos(a))*k,y+(q[1]+12+q[2]*Math.sin(a))*k]);}});p.push([x+48*k,y]);cut(g,p,"#fdfaf0",5);};
+  cloud(W*.2,GY-sc*345,.95);
+  const hill=(y,amp,k,ph,col)=>{const p=[[-20,H+20]];for(let x=-20;x<=W+20;x+=12)p.push([x,y+Math.sin(x*k+ph)*amp]);p.push([W+20,H+20]);cut(g,p,col,7);};
+  hill(GY-sc*118,16,.016,.6,"#b9d6c1");hill(GY-sc*66,13,.021,3,"#93bfa6");hill(GY-sc*9,3,.02,1,"#eddcb6");
+  tower(g);
+  // 昼の光でのびる影
+  const sh=g.createLinearGradient(0,0,190,0);sh.addColorStop(0,"rgba(70,66,48,.36)");sh.addColorStop(1,"rgba(70,66,48,0)");
+  g.fillStyle=sh;g.beginPath();g.moveTo(-154,0);g.lineTo(156,-2);g.lineTo(240,24);g.lineTo(-120,17);g.closePath();g.fill();
+  // 部屋の奥の壁
+  const wl=g.createLinearGradient(0,-336,0,-20);wl.addColorStop(0,"#3a6472");wl.addColorStop(1,"#51818a");g.fillStyle=wl;g.fillRect(-130,-336,260,318);
+  for(let i=0;i<10;i++){g.fillStyle=i%2?"rgba(255,255,255,.045)":"rgba(10,30,40,.05)";g.fillRect(-130+i*26,-336,26,318);}
+  for(const x of[-66,66]){cut(g,arch(x,28.5,-300.5,-226),"#fbf4e4",4);panes(g,x,x>0);
+    g.fillStyle="rgba(30,55,66,.64)";line(g,arch(x,24,-296,-230));g.fill();bars(g,x);}
+  // 板の軸の飾り
+  const ro=[];for(let i=0;i<48;i++){const a=i/48*TAU,r=22+3*Math.cos(a*12);ro.push([r*Math.cos(a),BY+r*Math.sin(a)]);}
+  cut(g,ro,"#7fb0ad",4);cut(g,disc(0,BY,14),"#e98f6c",3);
+  grain(g,1500);
+  // 灯りだけの絵。明るさを変えて重ねる
+  const l=cx.lit;tower(l);l.save();l.beginPath();l.rect(-128,-334,256,314);l.clip();
+  l.fillStyle="rgba(255,205,120,.13)";l.fillRect(-130,-336,260,320);
+  for(const x of[-66,66]){const q=l.createRadialGradient(x,-262,8,x,-262,128);q.addColorStop(0,"rgba(255,218,130,.78)");q.addColorStop(.35,"rgba(255,196,104,.34)");q.addColorStop(1,"rgba(255,180,90,0)");l.fillStyle=q;l.fillRect(-130,-336,260,320);}
+  for(const x of[-66,66]){panes(l,x,x>0);const q=l.createRadialGradient(x,-258,2,x,-258,34);q.addColorStop(0,"rgba(255,255,235,.72)");q.addColorStop(1,"rgba(255,250,210,0)");
+    l.save();line(l,arch(x,24,-296,-230));l.clip();l.fillStyle=q;l.fillRect(x-26,-298,52,70);l.restore();bars(l,x);}
+  l.restore();
+}
+function paintFront(){
+  const g=cx.fr;rs=29;tower(g);
+  for(const s of[-1,1]){const y=-78-84*SK;cut(g,[[SX*s,SY],[122*s,y],[122*s,y+12],[SX*s,SY+10]],"#f4dcae",5);
+    g.strokeStyle="rgba(150,104,48,.4)";g.lineWidth=1;for(let i=1;i<6;i++){const x=SX+i*13,q=SY-(x-SX)*SK;g.beginPath();g.moveTo(x*s,q+1);g.lineTo(x*s,q+9);g.stroke();}}
+  cut(g,[[-46,-61],[-40,-59],[-34,-47],[-18,-42],[0,-41],[18,-42],[34,-47],[40,-59],[46,-61],[44,-18],[-44,-18]],"#e98f6c",5);
+  for(const s of[-1,1])for(const x of[52,108])cut(g,[[x*s,-338],[x*s,-347],[(x+18)*s,-347],[(x+18)*s,-338]],"#7fb0ad",2);
+  for(const s of[-1,1])cut(g,piece(s,130,-331,14,116,-308),"#7fb0ad",5);
+  for(const s of[-1,1])cut(g,piece(s,138,-336,16,121,-313),"#e98f6c",5);
+  for(const s of[-1,1])cut(g,piece(s,146,-340,18,126,-318),"#fbf4e4",6);
+  g.fillStyle="#e98f6c";for(const s of[-1,1])for(let i=0;i<8;i++){const x=136*s,y=-296+i*34;g.beginPath();g.moveTo(x,y-5);g.lineTo(x+3.4,y);g.lineTo(x,y+5);g.lineTo(x-3.4,y);g.fill();}
+  for(const s of[-1,1])cut(g,[[17*s,-338],[36*s,-364],[43*s,-361],[30*s,-338]],"#e98f6c",4);
+  cut(g,[[-156,-24],[156,-24],[159,1],[-159,1]],"#fbf4e4",6);
+  g.fillStyle="#7fb0ad";for(let i=-6;i<=6;i++){g.beginPath();g.arc(i*22,-11,3.2,0,TAU);g.fill();}
+  grain(g,1500);
+}
+
+/* ── いまの様子 ── */
+let T=0,th=0,om=0,dip=0,dv=0,P=0,pv=0,load=0,gate=0,lit=0,litTo=0,pulse=0,shown=-1;
+let B=null,ready=1,autoAt=.5,grab=null,touched=false,saidBend=false,endAt=0,ended=false,total=0,freeze=false,firstSide=0;
+let dish=[],used=[];
+const glow=new Float32Array(SEG), P0=42/(L*L*L);
+/* 板のしなり: 軸で支えた板の、玉がある側だけがたわむ */
+function bend(u){const a=Math.abs(load),v=load<0?-u:u;if(v<=0)return 0;return v<a?P*v*v*(3*a-v)/6:P*a*a*(3*v-a)/6;}
+function bendS(u){const a=Math.abs(load),sg=load<0?-1:1,v=u*sg;if(v<=0)return 0;return sg*(v<a?P*(a*v-v*v/2):P*a*a/2);}
+let PX=0,PY=0,PH=0;
+function at(s,o){const d=bend(s),C=Math.cos(th),S=Math.sin(th);PH=th+bendS(s);PX=s*C-d*S+o*Math.sin(PH);PY=BY+dip+s*S+d*C-o*Math.cos(PH);}
+
+function say(h){const s=$("#say");s.innerHTML=h;if(s.animate)s.animate([{opacity:0},{opacity:1}],{duration:500,easing:"ease-out"});}
+function drop(){
+  if(B||ready<.9)return false;
+  if(used.length>=5){for(const b of dish)b.sink=true;used=[];}
+  B={m:"fall",x:0,y:TOPY,vx:0,vy:0,s:0,v:0,rot:0,n:-1,t:0,side:1,sx:0,sy:0};ready=0;return true;
+}
+function slot(side){
+  for(const q of[[0,-47],[22*side,-47],[-22*side,-47],[11*side,-66],[-11*side,-66]]){const k=q[0]+","+q[1];if(!used.includes(k)){used.push(k);return q;}}
+  return[0,-47];
+}
+function settle(){
+  dish.push({x:B.sx,y:B.sy,rot:B.rot,sink:false});B=null;total++;litTo=1;pulse=1;
+  play(bell,1,.22);play(bell,1.25,.18,.13);play(bell,1.5,.18,.26);
+  if(total===1){endAt=T+.9;say("灯りがともりました。<br>あす、上に歯車の部屋がのります");}
+}
+function step(h){
+  T+=h;
+  const tg=grab?grab.a:(touched?0:.022*Math.sin(T*2)),K=grab?900:40,C=grab?55:7;
+  om+=((tg-th)*K-om*C)*h;th+=om*h;
+  dv+=(-dip*500-dv*14)*h;dip+=dv*h;
+  const on=!!B&&B.m==="board";if(on)load=B.s;
+  pv+=(((on?P0:0)-P)*400-pv*8)*h;P+=pv*h;
+  const open=B&&B.m==="fall"&&B.y<-300;gate+=((open?1:0)-gate)*Math.min(1,h*(open?26:7));
+  if(!B&&ready<1)ready=Math.min(1,ready+h*2.4);
+  if(autoAt&&T>autoAt){autoAt=0;drop();}
+  if(endAt&&T>endAt){endAt=0;ended=true;send({t:"keep",v:{deguchi:firstSide<0?"hidari":"migi"}});send({t:"end"});}
+  lit+=(litTo-lit)*Math.min(1,h*3);pulse*=Math.exp(-h*2);
+  for(let i=dish.length-1;i>=0;i--){const b=dish[i];if(b.sink){b.y+=95*h;if(b.y>-14)dish.splice(i,1);}}
+  if(!B)return;
+  const b=B;
+  if(b.m==="fall"){
+    b.vy+=G*h;b.y+=b.vy*h;const top=BY+dip-RR/Math.cos(th);
+    if(b.y>=top&&b.vy>0){
+      b.y=top;dv+=b.vy*.25;play(wood,.52,clamp(b.vy/800,.05,.5));
+      if(b.vy>90&&Math.abs(th)<.06)b.vy*=-.3;
+      else{b.m="board";b.s=-RR*Math.tan(th);b.v=b.vy*Math.sin(th)*.5;b.n=Math.floor((b.s+L)/SW);load=b.s;}
+    }
+  }else if(b.m==="board"){
+    const ph=th+bendS(b.s);b.v+=(G*.714*Math.sin(ph)-b.v*.4)*h;
+    const dc=14*h;if(Math.abs(b.v)<=dc&&Math.abs(ph)<.04)b.v=0;else b.v-=Math.sign(b.v)*Math.min(dc,Math.abs(b.v));
+    b.s+=b.v*h;b.rot+=b.v*h/BR;at(b.s,RR);b.x=PX;b.y=PY;
+    const n=Math.floor((b.s+L)/SW);if(n!==b.n){b.n=n;if(n>=0&&n<SEG)glow[n]=1;knock(b.v,1);}
+    if(!saidBend&&touched&&Math.abs(b.s)>30&&!total){saidBend=true;say("玉の重さで、<br>板が少ししなります。");}
+    if(Math.abs(b.s)>L+1){b.m="fly";b.side=b.s>0?1:-1;b.vx=b.v*Math.cos(PH);b.vy=b.v*Math.sin(PH);if(!firstSide)firstSide=b.side;}
+  }else if(b.m==="fly"){
+    b.vy+=G*h;b.x+=b.vx*h;b.y+=b.vy*h;b.rot+=b.vx*h/BR;
+    if(Math.abs(b.x)>WALL){b.x=WALL*Math.sign(b.x);b.vx*=-.3;knock(60,.7);}
+    const ax=Math.abs(b.x),sd=b.x<0?-1:1;
+    if(ax>=SX){const yy=SY-(ax-SX)*SK-BR/CA;
+      if(b.y>=yy){b.y=yy;b.side=sd;const nx=-sd*SA,ny=-CA,vn=b.vx*nx+b.vy*ny;
+        if(vn<-70){b.vx-=1.28*vn*nx;b.vy-=1.28*vn*ny;play(wood,.8,clamp(-vn/600,.08,.45));}
+        else{b.m="slope";b.v=b.vx*-sd*CA+b.vy*SA;b.n=Math.floor(ax/13);}}}
+    else if(b.y>-95)toDrop(b);
+  }else if(b.m==="slope"){
+    b.v+=(G*.714*SA-b.v*.5)*h;b.x-=b.side*CA*b.v*h;b.rot-=b.side*b.v*h/BR;
+    const ax=b.x*b.side;b.y=SY-(ax-SX)*SK-BR/CA;
+    const n=Math.floor(ax/13);if(n!==b.n){b.n=n;knock(b.v,.7);}
+    if(ax<=SX){b.vx=-b.side*CA*b.v;b.vy=SA*b.v;toDrop(b);}
+  }else{ // 受け皿へ
+    b.t+=h;b.vy+=G*h;b.y+=b.vy*h;b.rot+=b.vx*h/BR;
+    if(b.y>=b.sy){if(b.vy>50)play(wood,1.35,clamp(b.vy/600,.1,.4));b.y=b.sy;b.vy=b.vy>50?-b.vy*.28:0;b.land=true;}
+    if(b.land){b.vx+=((b.sx-b.x)*170-b.vx*15)*h;b.rest=(b.rest||0)+h;}
+    b.x+=b.vx*h;if(Math.abs(b.x)>29){b.x=29*Math.sign(b.x);b.vx*=-.35;}
+    if(b.rest>.5)settle();
+  }
+}
+function toDrop(b){b.m="dish";const q=slot(b.side);b.sx=q[0];b.sy=q[1];}
+
+/* ── 動く絵 ── */
+function ball(x,y,rot,k){
+  c.save();c.translate(x,y);if(k!==1)c.scale(k,k);c.rotate(rot);
+  c.fillStyle="#fffaf0";c.beginPath();c.arc(0,0,BR,0,TAU);c.fill();
+  c.fillStyle="#3e5fa0";for(let i=0;i<3;i++){const a=i*TAU/3;c.beginPath();c.moveTo(0,0);c.arc(0,0,BR-.6,a,a+.72);c.closePath();c.fill();}
+  c.fillStyle="#f0b84a";c.beginPath();c.arc(0,0,3,0,TAU);c.fill();
+  c.rotate(-rot);c.fillStyle="rgba(30,46,70,.17)";c.beginPath();c.arc(0,0,BR,-.5,Math.PI*.82);c.quadraticCurveTo(3,6,BR*.88,-BR*.48);c.fill();
+  c.restore();
+}
+function strip(dx,dy){
+  c.beginPath();for(let i=0;i<=24;i++){at(-L+i/24*2*L,TH);if(i)c.lineTo(PX+dx,PY+dy);else c.moveTo(PX+dx,PY+dy);}
+  for(let i=24;i>=0;i--){at(-L+i/24*2*L,-TH);c.lineTo(PX+dx,PY+dy);}c.closePath();
+}
+function draw(){
+  flat(c);c.clearRect(0,0,W,H);tower(c);
+  // 奥の壁に落ちる影
+  c.fillStyle="rgba(14,34,44,.25)";strip(8,11);c.fill();
+  if(B&&B.y>-300){c.beginPath();c.arc(B.x+8,B.y+11,BR,0,TAU);c.fill();}
+  // 板
+  for(const s of[-1,1]){at(s*(L-8),-8);c.fillStyle=grab&&grab.side===s?"#ffb08e":"#e98f6c";c.beginPath();c.arc(PX,PY,grab&&grab.side===s?9:7.5,0,TAU);c.fill();}
+  strip(0,0);c.fillStyle="#f2bd52";c.fill();
+  for(let i=0;i<SEG;i++){if(glow[i]<.03)continue;const s=-L+i*SW;c.globalAlpha=glow[i];c.fillStyle="#fff6d0";
+    c.beginPath();at(s,TH);c.moveTo(PX,PY);at(s+SW,TH);c.lineTo(PX,PY);at(s+SW,-TH);c.lineTo(PX,PY);at(s,-TH);c.lineTo(PX,PY);c.fill();}
+  c.globalAlpha=1;c.strokeStyle="rgba(140,90,30,.45)";c.lineWidth=1;c.beginPath();
+  for(let i=1;i<SEG;i++){at(-L+i*SW,TH-.6);c.moveTo(PX,PY);at(-L+i*SW,-TH+.6);c.lineTo(PX,PY);}c.stroke();
+  c.strokeStyle="rgba(255,248,215,.8)";c.beginPath();for(let i=0;i<=24;i++){at(-L+i/24*2*L,TH-.5);if(i)c.lineTo(PX,PY);else c.moveTo(PX,PY);}c.stroke();
+  c.fillStyle="#fbf4e4";c.beginPath();c.arc(0,BY+dip+1,5,0,TAU);c.fill();c.fillStyle="#3a6472";c.beginPath();c.arc(0,BY+dip+1,1.8,0,TAU);c.fill();
+  // 受け皿の玉、落ちる玉、次の玉
+  for(const b of dish)ball(b.x,b.y,b.rot,1);
+  if(B)ball(B.x,B.y,B.rot,1);
+  else if(ready>0){const k=1-Math.pow(1-ready,3);ball(0,TOPY,0,Math.max(.01,k));}
+  // 上の穴の、紙のふた
+  c.strokeStyle="#fbf4e4";c.lineWidth=3;c.lineCap="round";c.beginPath();
+  for(const s of[-1,1]){const a=gate*1.45;c.moveTo(16*s,-340);c.lineTo((16-14.5*Math.cos(a))*s,-340+14.5*Math.sin(a));}c.stroke();
+  if(freeze)return;
+  // 指の印
+  if(!touched&&T>.8){
+    at(L-8,0);const x=PX,y=BY,o=Math.sin((T-.8)*2.6)*27,al=Math.min(1,(T-.8)*2);
+    c.globalAlpha=al*.3;c.strokeStyle="#fff";c.lineWidth=20;c.beginPath();c.moveTo(x,y-27);c.lineTo(x,y+27);c.stroke();
+    c.globalAlpha=al*.95;c.fillStyle="#fff";c.beginPath();c.arc(x,y+o,11,0,TAU);c.fill();c.strokeStyle="#e98f6c";c.lineWidth=2.5;c.stroke();c.globalAlpha=1;
+  }else if(!B&&ready>=1&&total){
+    const a=(T*.8)%1;c.globalAlpha=.85*(1-a);c.strokeStyle="#d9673f";c.lineWidth=2.5;c.beginPath();c.arc(0,TOPY,13+a*17,0,TAU);c.stroke();c.globalAlpha=1;
+  }
+}
+
+/* ── 指 ── */
+function aim(e){const ux=(e.clientX-CX)/sc,uy=(e.clientY-GY)/sc,d=clamp(ux*grab.side,45,L);grab.a=grab.side*clamp(Math.atan((uy-BY)/d),-MAXA,MAXA);}
+function first(){if(!touched){touched=true;send({t:"touch"});}}
+addEventListener("pointerdown",e=>{
+  if(freeze)return;wake();if(grab)return;first();
+  const fell=!autoAt&&drop(),high=fell&&(e.clientY-GY)/sc<-318;
+  tap(high);
+  if(high)return; // 上の玉をつついたときは、板はそのまま
+  grab={id:e.pointerId,side:e.clientX>=CX?1:-1,a:0};aim(e);dv+=45;
+});
+addEventListener("pointermove",e=>{if(grab&&e.pointerId===grab.id)aim(e);});
+const up=e=>{if(grab&&e.pointerId===grab.id){wake();grab=null;}};
+addEventListener("pointerup",up);addEventListener("pointercancel",up);
+// 指をはなした時に初めて音を許す機種のために、ここでも音の出口を開く
+for(const k of["pointerup","touchend","click"])addEventListener(k,()=>{if(touched&&!freeze)wake();});
+addEventListener("contextmenu",e=>e.preventDefault());
+
+/* ── 画面の大きさ ── */
+function size(){
+  W=innerWidth;H=innerHeight;R=Math.min(2,devicePixelRatio||1);
+  for(const k in cv){cv[k].width=Math.round(W*R);cv[k].height=Math.round(H*R);}
+  sc=Math.max(.3,Math.min((W-32)/318,(H*.87-100)/380));CX=W/2;
+  const low=100+380*sc;GY=poster?H/2+186*sc:low+Math.max(0,H*.87-low)*.7;
+  paintBack();paintFront();
+}
+addEventListener("resize",()=>{size();draw();});
+
+let pt=0,sentReady=false;
+function loop(t){
+  const dt=pt?clamp((t-pt)/1000,0,.1):.016;pt=t;
+  if(!freeze){const n=Math.max(1,Math.ceil(dt*240));for(let i=0;i<n;i++)step(dt/n);const f=Math.exp(-dt*4);for(let i=0;i<SEG;i++)glow[i]*=f;}
+  draw();
+  const o=Math.round(clamp(lit*.86+pulse*.14*lit,0,1)*200)/200;if(o!==shown){shown=o;cv.lit.style.opacity=o;}
+  if(!sentReady){sentReady=true;send({t:"ready"});}
+  requestAnimationFrame(loop);
+}
+size();requestAnimationFrame(loop);
+
+/* ── 検査の口 ── */
+window.__state=()=>({ended,balls:total,tilt:+th.toFixed(3),pos:B?+B.s.toFixed(1):0,where:B?B.m:"wait",light:+lit.toFixed(2)});
+window.__bot=async()=>{
+  const wait=ms=>new Promise(r=>setTimeout(r,ms)),t0=performance.now(),left=()=>performance.now()-t0<7600;
+  while(left()&&!(B&&B.m==="board")&&!total)await wait(30);
+  wake();first();tap(false);grab={id:-1,side:-1,a:-.12};await wait(300);
+  grab={id:-1,side:1,a:.37};
+  while(left()&&B&&B.m==="board")await wait(30);
+  grab=null;
+  while(left()&&!ended)await wait(40);
+};
+/* 表紙: 玉の重さで板がしなり、窓に灯りがともった一瞬 */
+window.__poster=()=>{
+  $("#say").style.display="none";freeze=true;poster=true;grab=null;touched=true;autoAt=0;endAt=0;
+  th=.2;om=0;dip=0;P=P0;pv=0;load=64;gate=0;lit=litTo=1;pulse=0;glow.fill(0);glow[11]=.4;glow[12]=.8;
+  dish=[{x:0,y:-47,rot:.6,sink:false}];
+  B={m:"board",x:0,y:0,vx:0,vy:0,s:64,v:0,rot:1.1,n:0,t:0,side:1,sx:0,sy:0};at(64,RR);B.x=PX;B.y=PY;
+  size();draw();
+};
+</script></body></html>
