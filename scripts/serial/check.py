@@ -1,7 +1,7 @@
 # 作品を、アプリと同じ箱（serial.js）の中で動かして調べる。赤字・固まり・終われない・小さい字・はみ出し・無音を数え、コマを撮る。
 #   python -X utf8 scripts/serial/check.py <作品.html か .json> <出力フォルダ> [--fast] [--keep JSON] [--orders JSON] [--engine webkit]
 # 最後の1行が JSON の結果。ok が false なら出さない。Chrome は同時に1つだけ動かす（ほかの検査が終わるまで待つ）
-import sys, json, time, random, pathlib, threading, functools, http.server, argparse, msvcrt, subprocess
+import sys, os, re, json, time, random, pathlib, threading, functools, http.server, argparse, msvcrt, subprocess
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ap = argparse.ArgumentParser(); ap.add_argument("src"); ap.add_argument("out"); ap.add_argument("--fast", action="store_true")
@@ -10,15 +10,22 @@ A = ap.parse_args(); out = pathlib.Path(A.out); out.mkdir(parents=True, exist_ok
 src = pathlib.Path(A.src).read_text(encoding="utf8"); html = json.loads(src)["html"] if A.src.endswith(".json") else src
 bad, note = [], []
 if "/*DATA*/" in html or "/*ENGINE*/" in html: bad.append("差し込み口（DATA か ENGINE）が埋まっていない")
+if m := re.search(r"RTCPeerConnection|iframe", html, re.I): bad.append(f"使えない物（{m[0]}）が入っている。説明の文にも書かない")
+if m := re.search(r"https?://(?!www\.w3\.org/)[^\s\"'`<>)]{3,60}", html): bad.append(f"よその住所（{m[0]}）が入っている")
 if len(html.encode()) > 400_000: bad.append(f"大きすぎる（{len(html.encode())//1000}KB。めやす300KB）")
 
 # ほかの検査と重ならないように順番を待つ
 (ROOT / "scripts/out").mkdir(exist_ok=True); lock = open(ROOT / "scripts/out/chrome.lock", "a+")
-for _ in range(600):
+for _ in range(300):
     try: lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1); break
     except OSError: time.sleep(1)
-else: print(json.dumps({"ok": False, "bad": ["検査の順番が10分回ってこなかった"]}, ensure_ascii=False)); sys.exit(1)
-wait = time.time() - t0
+else: print(json.dumps({"ok": False, "broken": True, "bad": ["検査の順番が5分回ってこなかった"]}, ensure_ascii=False)); sys.exit(1)
+wait = time.time() - t0; pid = None
+def hang():  # 作品に終わらない繰り返しがあると、画面が返事をしなくなる。4分で見切って、自分のブラウザだけを止める
+    print(json.dumps({"ok": False, "bad": bad + ["画面が固まって返事をしない（終わらない while など）"]}, ensure_ascii=False), flush=True)
+    if pid: subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    os._exit(1)
+dog = threading.Timer(240, hang); dog.daemon = True; dog.start()
 
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -47,8 +54,8 @@ with sync_playwright() as p:
     c = b.new_context(viewport={"width": 390, "height": 740}, has_touch=True, device_scale_factor=2 if A.poster else 1, **({"is_mobile": True} if A.engine == "chromium" else {})); c.add_init_script(METER); g = c.new_page()
     g.on("request", lambda r: None if r.url.startswith((base, "data:", "blob:", "about:")) else bad.append("外への通信 " + r.url[:80]))
     g.goto(base + "/scripts/serial/check.html"); lap("起動")
-    def open_at(w, h):  # 画面は1枚を使い回し、箱だけ開き直す
-        g.set_viewport_size({"width": w, "height": h}); g.evaluate("([h,k,o])=>go(h,JSON.parse(k),JSON.parse(o))", [html, A.keep, A.orders]); s = time.time()
+    def open_at(w, h, keep="{}"):  # 画面は1枚を使い回し、箱だけ開き直す。持ち越し（KEEP）のある人と、きょう初めて開いた人の両方を通す
+        g.set_viewport_size({"width": w, "height": h}); g.evaluate("([h,k,o])=>go(h,JSON.parse(k),JSON.parse(o))", [html, keep, A.orders]); s = time.time()
         while time.time() - s < 25 and not g.evaluate("LOG.some(m=>m.t==='ready')"): g.wait_for_timeout(100)
         f = next((x for x in g.frames if x is not g.main_frame), None)
         if not g.evaluate("LOG.some(m=>m.t==='ready')"): bad.append(f"{w}x{h}: ready が来ない")
@@ -68,7 +75,7 @@ with sync_playwright() as p:
             f = open_at(390, 540); f.evaluate("window.__poster&&window.__poster()"); g.wait_for_timeout(900)
             g.screenshot(path=A.poster, type="jpeg", quality=82, clip={"x": 0, "y": 52, "width": 390, "height": 488}); raise StopIteration
         # 1. ふつうの大きさで、最初から最後まで
-        f = open_at(390, 740); g.screenshot(path=str(out / "0.png")); bad += [f"390: {x}" for x in f.evaluate(TEXT)]
+        f = open_at(390, 740, A.keep); g.screenshot(path=str(out / "0.png")); bad += [f"390: {x}" for x in f.evaluate(TEXT)]
         s0 = json.dumps(f.evaluate("window.__state()")); took = bot(g, f, True); g.wait_for_timeout(700); g.screenshot(path=str(out / "4.png"))
         state = f.evaluate("window.__state()"); m = f.evaluate("window.__m"); sounds = m["snd"]; raf = sorted(m["raf"]); fps = round(raf[len(raf) // 2], 1) if raf else None
         if json.dumps(state) == s0: bad.append("実演しても様子（__state）が変わらない")
@@ -79,9 +86,10 @@ with sync_playwright() as p:
         if took > 14: note.append(f"実演に{took:.0f}秒（PC が混んでいると延びる）")
         if fps and fps > 12: note.append(f"1コマの計算が重め（まん中の値 {fps}ミリ秒）")
         bad += [f"390 最後: {x}" for x in f.evaluate(TEXT)]; bad += ["赤字 " + x for x in dict.fromkeys(m["err"])]; keep = g.evaluate("LOG.filter(m=>m.t==='keep').at(-1)?.v||null"); lap("最初から最後まで")
+        if len(json.dumps(keep, ensure_ascii=False)) > 1000: bad.append("持ち越す物（keep）が大きすぎる（1,000字まで）")
         if not A.fast:
             # 2. でたらめな指。赤字・固まり・そのあと最後まで行けない、が無いか
-            f = open_at(390, 740); rnd = random.Random(7)
+            f = open_at(390, 740, A.keep); rnd = random.Random(7)
             for i in range(A.fingers):
                 x, y = rnd.uniform(5, 385), rnd.uniform(60, 735); g.mouse.move(x, y); g.mouse.down()
                 if rnd.random() < .7: g.mouse.move(min(389, max(1, x + rnd.uniform(-220, 220))), min(739, max(55, y + rnd.uniform(-260, 260))), steps=rnd.randint(2, 6))
@@ -99,7 +107,7 @@ with sync_playwright() as p:
     if pid: subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
     else: b.close()
     lap("閉じる")
-srv.shutdown()
+dog.cancel(); srv.shutdown()
 from PIL import Image
 ims = [Image.open(out / f"{i}.png").convert("RGB") for i in range(5) if (out / f"{i}.png").exists()]
 if ims:

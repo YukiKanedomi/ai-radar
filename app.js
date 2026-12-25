@@ -75,14 +75,17 @@ function flushReads() {
 function commentBox(date, id, label) {
   if (SHOT || !READS_URL || !store.get("air.key")) return "";
   return `<div class="cbox"><label>${label}<textarea rows="3" maxlength="1000" placeholder="良かった、もういい、こういうのが読みたい、など何でも" oninput="saveDraft('${date}/${id}',this.value)">${esc(drafts()[`${date}/${id}`])}</textarea></label>
-    <div class="crow"><button type="button" onclick="postComment(this,'${date}','${id}')">送る</button><span class="cmsg" role="status"></span></div></div>`;
+    <div class="crow"><button type="button" onclick="postComment(this,'${date}','${id}')">送る</button>${id ? `<button type="button" class="seed" onclick="postComment(this,'${date}','${id}',SEED)">さわれる物にして</button>` : ""}</div>
+    <span class="cmsg" role="status"></span></div>`;
 }
+// 記事を「さわれる連載」の次の作品の種に推す（2026-12-25）。ひとことと同じ道で、この印を頭に付けて送る。scripts/serial/yoru.mjs が次の作品を始めるときに読む
+const SEED = "【さわれる物にして】";
 // 書きかけの文は端末に残す（画面を移っても、アプリを閉じても消えない。2026-12-22）
 function drafts() { try { return JSON.parse(store.get("air.draft") || "{}") || {}; } catch { return {}; } }
 window.saveDraft = (key, text) => { const d = drafts(); if (text.trim()) d[key] = text; else delete d[key]; store.set("air.draft", JSON.stringify(d)); };
-window.postComment = async (btn, date, id) => {
+window.postComment = async (btn, date, id, head = "") => {
   const box = btn.closest(".cbox"), ta = box.querySelector("textarea"), msg = box.querySelector(".cmsg");
-  const text = ta.value.trim();
+  const text = head + ta.value.trim();
   if (!text) return;
   btn.disabled = true; msg.textContent = "送っています…";
   let ok = false;
@@ -91,7 +94,7 @@ window.postComment = async (btn, date, id) => {
   } catch {}
   btn.disabled = false;
   if (ok) { ta.value = ""; saveDraft(`${date}/${id}`, ""); }
-  msg.textContent = ok ? "送りました。明朝の選定から読みます。" : "送れませんでした。文はそのまま残してあります。";
+  msg.textContent = !ok ? "送れませんでした。文はそのまま残してあります。" : head ? "次の作品の候補に入れました。" : "送りました。明朝の選定から読みます。";
 };
 
 /* ══ 状態とルーター ══ */
@@ -135,7 +138,7 @@ function navigate(patch, { push = true } = {}) {
   if (push) history.replaceState({ ...history.state, y: scrollY }, "");
   state = { ...state, ...patch };
   const url = buildQuery(state);
-  const hist = { hasItem: !!(state.item || state.s) };
+  const hist = { hasItem: !!(state.item || state.s) && (push || !!history.state?.hasItem) }; // 「戻る」で閉じられるのは、ここで1つ積んだときだけ
   if (push) history.pushState(hist, "", url); else history.replaceState(hist, "", url);
   render();
   if (push && !state.item && !state.s) scrollTo(0, 0);
@@ -172,7 +175,7 @@ async function getRecent() {
 const needsFull = () => !FULL && (state.view === "explore" || state.view === "review" || (!!state.date && !issueByDate(state.date)));
 let fullWait = null;
 function loadFull() {
-  fullWait ||= getJson("data/issues.json").then((d) => { DATA = { ...d, status: DATA.status }; FULL = true; flushReads(); render(); })
+  return fullWait ||= getJson("data/issues.json").then((d) => { DATA = { ...d, status: DATA.status }; FULL = true; flushReads(); render(); })
     .catch(() => { $("#main").innerHTML = `<div class="t-state"><p>過去の号を読み込めませんでした。</p><button class="btn main" onclick="render()">再試行</button></div>`; })
     .finally(() => { fullWait = null; });
 }
@@ -186,8 +189,8 @@ async function checkNew() {
     const d = await getJson("data/recent.json"), was = JSON.stringify(SERIAL);
     await loadSerial(); // 連載は号より15分ほどあとに届くので、号が同じでも見に行く
     if (d.meta.currentIssue === DATA.meta.currentIssue) {
-      const box = $("#main .serial");
-      if (JSON.stringify(SERIAL) !== was && box) box.outerHTML = serialCard();
+      const box = $("#serial-box");
+      if (JSON.stringify(SERIAL) !== was && box) box.innerHTML = safeCard();
       return;
     }
     fresh = d;
@@ -371,10 +374,11 @@ function issueTail(issue) {
   return h;
 }
 
+const safeCard = () => { try { return serialCard(); } catch { return ""; } }; // 連載がこけても、号は読めるように
 function todayView(issue) {
   const lead = leadOf(issue);
   if (!lead) return issueView(issue);
-  let h = articleHtml(lead, true) + serialCard() + othersHtml(issue, lead.item, "きょうのほか");
+  let h = articleHtml(lead, true) + `<div id="serial-box">${safeCard()}</div>` + othersHtml(issue, lead.item, "きょうのほか");
   const shelf = shelfItems(issue);
   if (shelf.length) {
     h += secHtml("読み残しから");
@@ -398,7 +402,8 @@ function issueView(issue) {
       ${headHtml(lead, "この号の1本")}<span class="sheet-art">${artFor(issue, lead.item)}</span></button>`;
   return h + othersHtml(issue, lead?.item, "この号のほか") + issueTail(issue) + commentBox(issue.date, "", "この号へのひとこと");
 }
-window.openItem = (date, id, el) => {
+window.openItem = async (date, id, el) => {
+  if (!FULL && !issueByDate(date)) await loadFull(); // 古い号の記事は、読み終えてから開く（いまの画面を消さず、閉じると元の位置に戻る）
   pendingOrigin = el || null;
   navigate({ item: id, date });
 };
@@ -569,7 +574,7 @@ const sheetHtml = (found) => `<div class="sheet-inner">
   </div>`;
 
 function syncSheet() {
-  syncSerial(state.s);
+  try { syncSerial(state.s); } catch {}
   const key = state.item && state.date ? `${state.date}/${state.item}` : null;
   if (key && key !== openedKey) {
     const found = findItem(state.date, state.item);

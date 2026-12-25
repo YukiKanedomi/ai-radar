@@ -177,7 +177,8 @@ footer{margin-top:28px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .cbox .crow{display:flex;align-items:center;gap:12px;margin-top:8px;}
 .cbox button{min-height:44px;padding:0 24px;border:0;border-radius:999px;font-size:var(--fs-sub);font-weight:800;}
 .cbox button:disabled{opacity:.5;}
-.cbox .cmsg{font-size:var(--fs-sub);color:var(--sub);}
+.cbox .seed{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink);}
+.cbox .cmsg{display:block;min-height:1.75em;margin-top:6px;font-size:var(--fs-sub);color:var(--sub);}
 
 /* ══ さわれる連載（serial.js・2026-12-25）: 今日の1本の下に1枚。押すと全画面の箱が開く ══ */
 .serial{margin:26px 0 6px;padding:26px 4px 0;border-top:3px solid var(--ink);}
@@ -192,6 +193,7 @@ footer{margin-top:28px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .s-dots>*{width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:50%;border:0;background:none;font-size:var(--fs-sub);font-weight:800;font-style:normal;color:var(--sub);}
 .s-dots i{opacity:.7;}
 .s-dots button{color:var(--ink);background:var(--surface);} .s-dots [aria-current]{background:var(--ink);color:var(--base);}
+.s-seed{min-height:44px;padding:0;border:0;background:none;font-size:var(--fs-sub);font-weight:700;color:var(--sub);text-decoration:underline;text-underline-offset:4px;}
 /* 箱。上の細い帯に閉じるボタンを置き、作品の画面には何も重ねない。上下の安全な余白もここで取る */
 .s-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;color:#EDE7DA;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
@@ -199,8 +201,10 @@ footer{margin-top:28px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .s-bar span{margin-left:auto;opacity:.75;}
 .s-bar button{min-height:44px;border:0;background:none;color:inherit;font-weight:700;}
 .s-x{width:44px;font-size:22px;line-height:1;}
+.s-bar .s-back{margin-left:auto;padding:0 14px;} .s-back:not([hidden])+span{display:none;}
+.s-full.s-day{color:#1B1D22;} .s-day :focus-visible{outline-color:#1B1D22;}
 .s-loud{padding:0 12px 0 2px;font-size:var(--fs-meta);} .s-loud::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border:1.5px solid currentColor;border-radius:50%;vertical-align:-2px;}
-.s-loud[aria-pressed="true"]::before{background:currentColor;box-shadow:inset 0 0 0 2px #0c1220;}
+.s-loud[aria-pressed="true"]::before{background:currentColor;box-shadow:inset 0 0 0 2px var(--bar);}
 .s-full:focus{outline:none;box-shadow:none;}
 .s-full :focus-visible{outline:2px solid #EDE7DA;outline-offset:-4px;box-shadow:none;}
 .s-stage{position:relative;flex:1;min-height:0;overflow:hidden;}

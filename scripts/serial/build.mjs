@@ -9,8 +9,7 @@ export function build(slug, n, src = readFileSync(`scripts/serial/${slug}/${pad(
   const dir = `scripts/serial/${slug}`, read = (f) => existsSync(`${dir}/${f}`) ? readFileSync(`${dir}/${f}`, "utf8") : null;
   const data = read(`${pad(n)}.data.json`) ?? read("material.json"); // 回ごとの材料があればそれ、無ければ作品の材料
   const safe = (s) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--"); // <script> の中に置くので、閉じタグに見える文字だけ避ける
-  if (src.includes("/*DATA*/null") && !data) throw new Error("材料が無い");
-  return src.replace("/*DATA*/null", () => safe(data)).replace("/*ENGINE*/", () => safe(["engine.js", "parts.js"].map((f) => read(f) || "").join("\n")));
+  return src.replace("/*DATA*/null", () => safe(data ?? "null")).replace("/*ENGINE*/", () => safe(["engine.js", "parts.js"].map((f) => read(f) || "").join("\n")));
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , slug, n, put] = process.argv, html = build(slug, n);

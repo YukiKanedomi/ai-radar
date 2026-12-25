@@ -32,7 +32,7 @@ const SPAN=9, STEP=900, ENV=new Float32Array(STEP+1);
   for(let i=0;i<=STEP;i++){const e=i/STEP*SPAN;ENV[i]=PARTS.reduce((s,m)=>s+Math.abs(m.a)*Math.exp(-e/m.tau),0)/sum;} }
 /* ── 音: 計算した音の成分を足し合わせて作る。録音は使わない ── */
 let ac,buf,prev;
-function sound(){ if(ac)return; const C=window.AudioContext||window.webkitAudioContext; if(!C)return; try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
+function sound(){ if(ac)return; const C=window.AudioContext||window.webkitAudioContext; if(!C)return;
   ac=new C(); const sr=ac.sampleRate,N=Math.floor(sr*SPAN); buf=ac.createBuffer(1,N,sr); const d=buf.getChannelData(0);
   for(const m of PARTS){ if(m.f>sr*.45)continue; const w=TAU*m.f/sr,c=2*Math.cos(w),k=Math.exp(-1/(m.tau*sr)); let y1=0,y2=-Math.sin(w)*m.a*.22/k; for(let i=0;i<N;i++){const y=c*k*y1-k*k*y2; y2=y1;y1=y;d[i]+=y;} }
   let mx=1e-9; const at=sr*.004,out=sr*.6; for(let i=0;i<N;i++){ if(i<at)d[i]*=i/at; if(N-i<out)d[i]*=(N-i)/out; mx=Math.max(mx,Math.abs(d[i])); } for(let i=0;i<N;i++)d[i]*=.8/mx; }

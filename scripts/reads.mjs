@@ -31,7 +31,7 @@ try {
     const about = x ? `${c.date} ${c.id}「${x.titleJa || x.title}」［${x.genre}］` : `${c.date} の号全体`;
     return `- ${new Date(new Date(c.at).getTime() + 9 * 3600000).toISOString().slice(0, 10)} に書いた / ${about}\n  ${String(c.text).replace(/\s*\n\s*/g, " / ")}`;
   });
-  if (cm.length) tail = `\n\n## 本人のひとこと（直近30日・新しい順。本人が書いた言葉そのまま）\n${cm.join("\n")}`;
+  if (cm.length) tail = `\n\n## 本人のひとこと（直近30日・新しい順。本人が書いた言葉そのまま）\n「【さわれる物にして】」は、連載の次の作品に推した印（作るのは別の係）。選定では「とても気に入った記事」として読む。\n${cm.join("\n")}`;
 } catch (e) { finish(`読んだ記録を取れなかった（${e.message}）。使わずに進める。`); }
 
 const issues = JSON.parse(readFileSync("data/issues.json", "utf8")).issues;

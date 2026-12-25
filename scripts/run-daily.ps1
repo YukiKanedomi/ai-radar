@@ -111,6 +111,18 @@ try {
   if ($exitCode -eq 0 -and -not (Confirm-Published $today)) {
     $exitCode = 5; $reason = "issue $today is written but the public site does not show it (push or Pages deploy failed; see gh run list)"
   }
+  # 2026-12-25: the touchable serial (serial.js). Only after today's issue is live; never changes the issue's exit code.
+  #   yoru.mjs makes one episode with a tool-less claude, tests it in a browser without network, commits serial/ files by name,
+  #   and checks the public page. It stops itself by about 08:20. To stop it for good: create an empty file scripts\serial\STOP
+  if ($exitCode -eq 0) {
+    $ErrorActionPreference = 'Continue'
+    $sout = & node scripts/serial/yoru.mjs --date $today 2>&1 | Out-String
+    $scode = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $sout | Out-File -FilePath $log -Append -Encoding utf8
+    Log "serial exit=$scode"
+    if ($scode -ne 0) { Alert 'serial' "no new episode of the serial today (see scripts/run-daily.log and scripts/out/yoru)" }
+  }
 } catch {
   $exitCode = 9; $reason = "launcher error: $($_.Exception.Message -replace '\s+', ' ')"
   Log $reason

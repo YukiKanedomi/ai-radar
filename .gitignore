@@ -5,3 +5,4 @@ research/
 data/recent.json
 
 __pycache__/
+scripts/serial/next.json
