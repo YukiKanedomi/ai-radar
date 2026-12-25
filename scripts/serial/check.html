@@ -1,0 +1,13 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><title>連載の検査</title><link rel="stylesheet" href="../../styles.css"></head>
+<body><div id="overlay" hidden></div>
+<script>
+// 本物の箱（serial.js）で作品を開くための最小の代役。check.py から window.go(html, keep, orders) で開く
+const $=(s)=>document.querySelector(s), esc=(s)=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;"), SHOT=true, READS_URL="", issueDay=()=>"2026-12-25";
+const mem={}, store={get:(k)=>mem[k]??null,set:(k,v)=>{mem[k]=v}}, navigate=()=>{}, getJson=async()=>{throw 0};
+</script><script src="../../serial.js"></script>
+<script>
+window.LOG=[]; addEventListener("message",(e)=>{ if(e.data?.serial===1) LOG.push(e.data); });
+window.go=(html,keep,orders)=>{ sbox?.off(); LOG.length=0; const w={slug:"t",title:"検査",bg:"#0c1220",total:7,eps:[]};
+  store.set("air.s.t",JSON.stringify({keep,orders})); const ep={n:99,date:"2026-12-25",say:"",next:"つづく",orders:[]}; sbox={key:"t",...openBox(w,ep,html)}; };
+</script></body></html>

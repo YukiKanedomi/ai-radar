@@ -3,3 +3,5 @@ scripts/*.log
 node_modules/
 research/
 data/recent.json
+
+__pycache__/

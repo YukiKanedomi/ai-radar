@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>大晦日までに、鐘をひとつ 第1回</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0c1220;color:#EDE7DA;touch-action:none;-webkit-user-select:none;user-select:none;
+ font-family:"Hiragino Mincho ProN","Yu Mincho","Shippori Mincho B1",serif}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#say{position:fixed;margin:0;left:24px;right:24px;top:calc(26px + env(safe-area-inset-top));font-size:min(19px,4.87vw);line-height:1.85;font-weight:600;letter-spacing:.02em;white-space:nowrap;text-shadow:0 0 14px #0c1220}
+</style></head><body>
+<canvas id="bg"></canvas><canvas id="gl"></canvas><canvas id="fg"></canvas>
+<p id="say">右の丸太を、<br>指で引いて、はなす。</p>
+<script>
+const DATA=/*DATA*/null;
+const S=DATA.tube, $=q=>document.querySelector(q), TAU=Math.PI*2;
+const send=m=>{try{parent.postMessage({serial:1,...m},"*")}catch(e){}};
+let W,H,R; const bg=$("#bg"),fg=$("#fg"),glc=$("#gl"),b=bg.getContext("2d"),f=fg.getContext("2d");
+const gl=glc.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:false});
+/* ── 音の成分: 小さなスピーカーでも低い鐘に聞こえるよう、
+   いちばん低い音の2倍・3倍を薄く足し、300Hzより上を厚くする ── */
+const PARTS=(()=>{
+  const lo=S.modes.reduce((a,m)=>m.f<a.f?m:a), en=l=>l.reduce((s,m)=>s+m.a*m.a*m.tau,0);
+  const add=[{f:lo.f*2,a:lo.a*.30,tau:lo.tau*.85},{f:lo.f*3,a:lo.a*.22,tau:lo.tau*.70}];
+  const low=en([...S.modes,...add].filter(m=>m.f<=300)), high=en(S.modes.filter(m=>m.f>300));
+  const g=high>0?Math.min(5,Math.max(1,Math.sqrt(.7*low/high))):1;
+  return [...S.modes.map(m=>({f:m.f,tau:m.tau,a:m.f>300?m.a*(1+(g-1)*Math.min(1,1500/m.f)):m.a})),...add];
+})();
+/* 音の大きさの移り変わり。下の線は、これをそのまま描く */
+const SPAN=9, STEP=900, ENV=new Float32Array(STEP+1);
+{ const sum=PARTS.reduce((s,m)=>s+Math.abs(m.a),0)||1;
+  for(let i=0;i<=STEP;i++){const e=i/STEP*SPAN;ENV[i]=PARTS.reduce((s,m)=>s+Math.abs(m.a)*Math.exp(-e/m.tau),0)/sum;} }
+/* ── 音: 計算した音の成分を足し合わせて作る。録音は使わない ── */
+let ac,buf,prev;
+function sound(){ if(ac)return; const C=window.AudioContext||window.webkitAudioContext; if(!C)return; try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
+  ac=new C(); const sr=ac.sampleRate,N=Math.floor(sr*SPAN); buf=ac.createBuffer(1,N,sr); const d=buf.getChannelData(0);
+  for(const m of PARTS){ if(m.f>sr*.45)continue; const w=TAU*m.f/sr,c=2*Math.cos(w),k=Math.exp(-1/(m.tau*sr)); let y1=0,y2=-Math.sin(w)*m.a*.22/k; for(let i=0;i<N;i++){const y=c*k*y1-k*k*y2; y2=y1;y1=y;d[i]+=y;} }
+  let mx=1e-9; const at=sr*.004,out=sr*.6; for(let i=0;i<N;i++){ if(i<at)d[i]*=i/at; if(N-i<out)d[i]*=(N-i)/out; mx=Math.max(mx,Math.abs(d[i])); } for(let i=0;i<N;i++)d[i]*=.8/mx; }
+function wake(){ sound(); if(ac&&ac.state!=="running"){const r=ac.resume();r&&r.catch&&r.catch(()=>{});} }
+function play(p){ wake(); if(!ac)return; if(prev)prev.gain.setTargetAtTime(0,ac.currentTime,.06);
+  const s=ac.createBufferSource(),g=ac.createGain(),l=ac.createBiquadFilter(); s.buffer=buf; l.type="lowpass"; l.frequency.value=1400+p*4200; g.gain.value=.18+.82*p*p; s.connect(l).connect(g).connect(ac.destination); s.start(); prev=g; }
+/* ── 立体: 断面をぐるりと回した形。口のふるえは、計算した形を大きくして見せる ── */
+const VS=`attribute vec2 p;attribute vec2 q;attribute vec4 u;uniform vec3 c;uniform vec4 e;uniform vec2 v;varying vec3 n;varying vec3 w;varying vec2 k;
+void main(){float t=p.x;float r=u.x+v.x*u.w*cos(2.*t)+v.y*u.w*u.w*cos(3.*t);vec3 P=vec3(r*cos(t),u.y,r*sin(t));n=vec3(q.x*cos(t),q.y,q.x*sin(t));w=P;k=vec2(t,u.z);
+float s=sin(c.z),d=cos(c.z);P.y-=c.x;vec3 V=vec3(P.x,d*P.y-s*P.z,s*P.y+d*P.z);float z=c.y-V.z;gl_Position=vec4(V.x*e.x+e.z*z,V.y*e.y+e.w*z,(z-1.)*.2*z,z);n=vec3(n.x,d*n.y-s*n.z,s*n.y+d*n.z);}`;
+const FS=`precision highp float;varying vec3 n;varying vec3 w;varying vec2 k;uniform float inn;uniform float hot;uniform float hy;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){return ns(p)*.5+ns(p*2.1)*.3+ns(p*4.7)*.2;}
+void main(){vec3 N=normalize(n);if(inn>.5)N=-N;float g=fb(vec2(k.x*5.,w.y*9.)),g2=fb(vec2(k.x*22.,w.y*40.));N=normalize(N+vec3(g2-.5,(g-.5)*.8,0.)*.16);
+vec3 V=vec3(0,0,1),Rr=reflect(-V,N);float moon=pow(max(dot(N,normalize(vec3(.75,.55,.35))),0.),2.),lan=pow(max(dot(N,normalize(vec3(-.85,-.25,.45))),0.),1.6);
+vec3 base=mix(vec3(.30,.235,.16),vec3(.20,.29,.25),smoothstep(.42,.72,g));vec3 col=base*(.20+.95*moon*vec3(.62,.78,1.)+2.1*lan*vec3(1.,.60,.27));
+col+=pow(max(dot(Rr,normalize(vec3(-.7,.05,.7))),0.),22.)*vec3(1.,.72,.38)*.75+pow(max(dot(Rr,normalize(vec3(.8,.5,.35))),0.),30.)*vec3(.6,.75,1.)*.5;
+float fr=pow(1.-max(N.z,0.),3.);col+=fr*vec3(.10,.15,.24);if(inn>.5)col=vec3(.030,.026,.028)+lan*vec3(.20,.11,.045);col+=hot*vec3(.32,.20,.08)*(1.-smoothstep(0.,.5,abs(w.y-hy)));
+gl_FragColor=vec4(pow(col,vec3(.86)),1.);}`;
+let prog,cnt=[],L={}; function sh(t,s){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));return x;}
+function mesh(P,M){ const T=120,v=[],ix=[]; for(let i=0;i<P.length;i++){const a=P[Math.max(0,i-1)],c=P[Math.min(P.length-1,i+1)];let dr=c[0]-a[0],dz=c[1]-a[1],m=Math.hypot(dr,dz)||1; for(let j=0;j<=T;j++)v.push(j/T*TAU,0,dz/m,-dr/m,P[i][0],P[i][1],i/P.length,M[i]||0);}
+  for(let i=0;i<P.length-1;i++)for(let j=0;j<T;j++){const A=i*(T+1)+j,B=A+T+1;ix.push(A,B,A+1,A+1,B,B+1);} return{v:new Float32Array(v),ix:new Uint16Array(ix)}; }
+function init(){ prog=gl.createProgram();gl.attachShader(prog,sh(35633,VS));gl.attachShader(prog,sh(35632,FS));gl.linkProgram(prog);gl.useProgram(prog); for(const n of["c","e","v","inn","hot","hy"])L[n]=gl.getUniformLocation(prog,n);
+  const mu=S.modes.find(m=>m.n===2).u.map(Math.abs); const rim=[S.inn[0],[(S.inn[0][0]+S.prof[0][0])/2,S.prof[0][1]-.006],S.prof[0]];
+  cnt=[[S.prof,mu,0],[S.inn,mu,1],[rim,[mu[0],mu[0],mu[0]],0]].map(([P,M,i])=>{const g=mesh(P,M),vb=gl.createBuffer(),ib=gl.createBuffer();gl.bindBuffer(34962,vb);gl.bufferData(34962,g.v,35044);gl.bindBuffer(34963,ib);gl.bufferData(34963,g.ix,35044);return{vb,ib,n:g.ix.length,i};}); gl.enable(2929); }
+/* ── 見る位置: 下から少し見上げる。鐘の大きさと丸太の当たる所は、同じ計算から決める ── */
+const zs=S.prof.map(p=>p[1]), Z0=Math.min(...zs), Z1=Math.max(...zs), HY=Z0+(Z1-Z0)*.25;
+const cam={y:(Z0+Z1)/2,z:2.9,tilt:-.20,k:1,cx:0,cy:0,top:0}, hit={x:0,y:0};
+const view=(x,y,z)=>{const s=Math.sin(cam.tilt),d=Math.cos(cam.tilt);y-=cam.y;const w=cam.z-(s*y+d*z);return[x/w,(d*y-s*z)/w];};
+const hitR=(()=>{let r=0;for(let i=1;i<S.prof.length;i++){const[a,c]=[S.prof[i-1],S.prof[i]];if((a[1]-HY)*(c[1]-HY)<=0&&a[1]!==c[1])r=Math.max(r,a[0]+(c[0]-a[0])*(HY-a[1])/(c[1]-a[1]));}return r||Math.max(...S.prof.map(p=>p[0]));})();
+function fit(){ let mx=0,hi=-9,lo=9; for(const[r,z]of S.prof)for(let j=0;j<72;j++){const a=j/72*TAU,v=view(r*Math.cos(a),z,r*Math.sin(a));mx=Math.max(mx,Math.abs(v[0]));hi=Math.max(hi,v[1]);lo=Math.min(lo,v[1]);}
+  cam.k=Math.min(.60*W/(2*mx),.56*H/(hi-lo)); cam.cx=W*.39; cam.top=H*.26+(.56*H-cam.k*(hi-lo))*.3; cam.cy=cam.top+cam.k*hi;
+  let best=-9; for(let j=-60;j<=60;j++){const a=j/100,v=view(hitR*Math.cos(a),HY,hitR*Math.sin(a));if(v[0]>best){best=v[0];hit.x=cam.cx+cam.k*v[0];hit.y=cam.cy-cam.k*v[1];}} }
+let A2=0,A3=0,t0=0,power=0,hot=0,shake=0;
+function draw3(t){ gl.viewport(0,0,glc.width,glc.height);gl.clearColor(0,0,0,0);gl.clear(16640);const e=(t-t0)/1000;
+  gl.uniform3f(L.c,cam.y,cam.z,cam.tilt);gl.uniform4f(L.e,2*cam.k/W,2*cam.k/H,2*cam.cx/W-1,1-2*cam.cy/H);gl.uniform2f(L.v,-A2*Math.sin(e*13),-A3*Math.sin(e*29));gl.uniform1f(L.hot,hot);gl.uniform1f(L.hy,HY);
+  for(const m of cnt){gl.bindBuffer(34962,m.vb);gl.bindBuffer(34963,m.ib);[["p",2,0],["q",2,8],["u",4,16]].forEach(([n,k,o])=>{const l=gl.getAttribLocation(prog,n);if(l<0)return;gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,k,5126,false,32,o);});gl.uniform1f(L.inn,m.i);gl.drawElements(4,m.n,5123,0);} }
+/* ── 背景: 冬の夜 ── */
+let rs=7;const rnd=()=>(rs=(rs*16807)%2147483647)/2147483647;
+function back(){ const g=b.createLinearGradient(0,0,0,H);g.addColorStop(0,"#0a1020");g.addColorStop(.62,"#1a2640");g.addColorStop(1,"#2b3148");b.fillStyle=g;b.fillRect(0,0,W,H);rs=7;
+  for(let i=0;i<90;i++){b.fillStyle=`rgba(230,236,255,${.15+rnd()*.55})`;const s=rnd()<.1?1.6:1;b.fillRect(rnd()*W,rnd()*H*.55,s,s);}
+  const hill=(y,a,c,k)=>{b.fillStyle=c;b.beginPath();b.moveTo(0,H);for(let x=0;x<=W;x+=4)b.lineTo(x,y+Math.sin(x*k+a)*22+Math.sin(x*k*2.7+a*2)*9);b.lineTo(W,H);b.fill();};
+  hill(H*.66,1,"#18223a",.011);hill(H*.73,3.4,"#121a2e",.016); const l=b.createRadialGradient(-10,H*.80,4,-10,H*.80,W*.95);l.addColorStop(0,"rgba(255,176,84,.55)");l.addColorStop(.35,"rgba(230,130,60,.20)");l.addColorStop(1,"rgba(230,130,60,0)");b.fillStyle=l;b.fillRect(0,0,W,H);
+  b.fillStyle="#D9DEEA";b.beginPath();b.moveTo(0,H);b.lineTo(0,H*.845);b.quadraticCurveTo(W*.4,H*.815,W,H*.85);b.lineTo(W,H);b.fill(); const sg=b.createLinearGradient(0,H*.82,0,H);sg.addColorStop(0,"rgba(34,44,72,.35)");sg.addColorStop(.5,"rgba(16,22,40,.86)");sg.addColorStop(1,"rgba(10,14,28,.97)");b.fillStyle=sg;b.fillRect(0,H*.81,W,H*.2); }
+/* ── 手前: 梁・縄・丸太・雪・ひろがる輪・音の線 ── */
+const BT=.185,BB=.215; // 梁の上と下
+const snow=Array.from({length:90},()=>({x:Math.random(),y:Math.random(),r:.6+Math.random()*1.9,v:.018+Math.random()*.04,s:Math.random()*9}));let puffs=[];
+let pull=0,drag=null,swing=null,hits=0,vol=0,endT=0;
+const maxPull=()=>Math.min(W*.22,170), rest=()=>Math.min(W*.045,30);
+/* 音の線: 撞いた瞬間に左から走りだし、音が小さくなるほど細かくなって、消えた所で終わる */
+function trace(e){ if(!hits||e<=0)return; const x0=24,w=W-48,y=H-58,to=w*Math.min(e,endT)/SPAN,full=Math.max(1,w*endT/SPAN); if(to<1)return;
+  const g=f.createLinearGradient(x0,0,x0+full,0);g.addColorStop(0,"rgba(241,180,92,.98)");g.addColorStop(.6,"rgba(241,180,92,.7)");g.addColorStop(1,"rgba(241,180,92,0)");
+  f.strokeStyle=g;f.lineWidth=2;f.lineJoin="round";f.beginPath();f.moveTo(x0,y);
+  for(let x=1;x<=to;x++){const a=Math.pow(ENV[Math.min(STEP,Math.round(x/w*STEP))]*vol,.6);f.lineTo(x0+x,y-Math.sin(x*.5)*a*20);}f.stroke(); }
+function front(t,dt){ f.clearRect(0,0,W,H);const e=(t-t0)/1000,cx=cam.cx;
+  f.fillStyle="#0b0d14";f.fillRect(0,H*BT,W,H*(BB-BT));f.fillStyle="#1b1a1c";f.fillRect(0,H*BT,W,2);f.strokeStyle="#6d5a40";f.lineWidth=7;f.beginPath();f.moveTo(cx-15,H*BB);f.lineTo(cx-8,cam.top+3);f.moveTo(cx+15,H*BB);f.lineTo(cx+8,cam.top+3);f.stroke();
+  if(power>0){for(let k=0;k<26;k++){const a=e-k*.17;if(a<0)break;const r=(hit.x-cx)*.9+a*150;const al=.5*power*Math.exp(-(k*.17)/1.5)*Math.exp(-a/1.6);if(al<.01)continue;f.strokeStyle=`rgba(255,214,150,${al})`;f.lineWidth=1.6;f.beginPath();f.ellipse(cx,hit.y,r,r*.42,0,0,TAU);f.stroke();}}
+  const x=hit.x+pull,y=hit.y,h=Math.max(30,Math.min(W*.12,64));f.strokeStyle="#5b4b36";f.lineWidth=4;for(const o of[W*.07,W*.33]){f.beginPath();f.moveTo(hit.x+rest()+o+(pull-rest())*.25,H*BB);f.lineTo(x+o,y-h/2+1);f.stroke();}
+  const lg=f.createLinearGradient(0,y-h/2,0,y+h/2);lg.addColorStop(0,"#8b6a45");lg.addColorStop(.45,"#6b4c2f");lg.addColorStop(1,"#2c1e14");f.fillStyle=lg;f.beginPath();if(f.roundRect)f.roundRect(x+3,y-h/2,W*.9,h,5);else f.rect(x+3,y-h/2,W*.9,h);f.fill();
+  f.strokeStyle="rgba(20,12,6,.35)";f.lineWidth=1;for(let i=1;i<5;i++){f.beginPath();f.moveTo(x+8,y-h/2+h*i/5);f.lineTo(Math.max(W,x+9),y-h/2+h*i/5+2);f.stroke();}
+  f.fillStyle="#c9a878";f.beginPath();f.ellipse(x+5,y,5,h/2-1,0,0,TAU);f.fill();f.strokeStyle="rgba(90,58,30,.55)";f.beginPath();f.ellipse(x+5,y,2.4,h/4,0,0,TAU);f.stroke();
+  if(!hits&&!drag&&!swing){const a=(t/1300)%1;f.fillStyle=`rgba(255,236,200,${.9*(1-a)})`;f.beginPath();f.arc(x+18+a*56,y,10,0,TAU);f.fill();}
+  trace(e);
+  f.fillStyle="#fff";for(const s of snow){s.y+=s.v*dt;s.x+=Math.sin(t/1400+s.s)*.0004;if(s.y>1.02){s.y=-.02;s.x=Math.random();}f.globalAlpha=.25+s.r*.22;f.beginPath();f.arc(s.x*W,s.y*H,s.r,0,TAU);f.fill();}
+  puffs=puffs.filter(p=>p.l>0);for(const p of puffs){p.vy+=420*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt*.9;f.globalAlpha=Math.max(0,p.l);f.beginPath();f.arc(p.x,p.y,p.r,0,TAU);f.fill();}f.globalAlpha=1; }
+function say(h){const s=$("#say");if(s.innerHTML===h)return;s.innerHTML=h;if(s.animate)s.animate([{opacity:0},{opacity:1}],{duration:500,easing:"ease-out"});}
+function strike(p){ hits++;power=p;t0=performance.now();A2=.026*p;A3=.008*p;hot=p;shake=p;play(p);
+  vol=.45+.55*p;let i=0;while(i<STEP&&ENV[i]*vol>.02)i++;endT=i/STEP*SPAN;
+  const y=H*BB;for(let i=0;i<14+46*p;i++)puffs.push({x:Math.random()*W,y,vx:(Math.random()-.5)*30,vy:Math.random()*40,r:.8+Math.random()*2.2,l:1+Math.random()*.4});
+  say(hits===1?"鳴った。けれど、鐘より鍋です。<br>もういちど、大きく引いて。":hits===2?"下の線は、消えていく音です。<br>もういちど、どうぞ。":"あすは、あなたが形を変えます。");
+  if(hits===3)send({t:"end"}); }
+let touched=0;addEventListener("pointerdown",e=>{if(drag)return;wake();if(!touched){touched=1;send({t:"touch"});}swing=null;drag={id:e.pointerId,x:e.clientX,y:e.clientY,p:pull};});
+addEventListener("pointermove",e=>{if(!drag||e.pointerId!==drag.id)return;pull=Math.min(maxPull(),drag.p+Math.max(0,e.clientX-drag.x,Math.abs(e.clientY-drag.y)*.7));});
+function release(e){ if(!drag||e.pointerId!==drag.id)return;wake();drag=null;const r=rest();
+  if(pull<r+10)swing={v:150,p:.3}; // 軽くふれただけなら、小さく撞く
+  else swing={v:0,p:Math.min(1,(pull-r)/(maxPull()-r))}; }
+addEventListener("pointerup",release);addEventListener("pointercancel",release);
+let pt=0,shown=0,still=0;function loop(t){const dt=Math.max(0,Math.min(.05,(t-pt)/1000||.016));pt=t;
+  if(swing){swing.v-=(1400+pull*9)*dt*(W/390);pull+=swing.v*dt;if(pull<=0){const p=swing.p;pull=0;swing=null;strike(Math.max(.25,p));}}
+  else if(!drag)pull+=(rest()-pull)*(1-Math.exp(-dt*5));
+  A2*=Math.exp(-dt/1.9);A3*=Math.exp(-dt/.8);hot*=Math.exp(-dt/.7);shake*=Math.exp(-dt/.12);const q=shake*5;const T=q>.1?`translate(${Math.sin(t)*q}px,${Math.cos(t*1.3)*q*.6}px)`:"";bg.style.transform=glc.style.transform=fg.style.transform=T;draw3(t);front(t,dt);if(!shown){shown=1;send({t:"ready"});}if(!still||t<still)requestAnimationFrame(loop);}
+function size(){W=innerWidth;H=innerHeight;R=Math.min(2,devicePixelRatio||1);for(const c of[bg,fg,glc]){c.width=W*R;c.height=H*R;}b.setTransform(R,0,0,R,0,0);f.setTransform(R,0,0,R,0,0);fit();back();}
+addEventListener("resize",size);size();pull=rest();init();requestAnimationFrame(loop);
+window.__state=()=>({hits,power,ended:hits>=3});window.__bot=async()=>{for(let i=0;i<3;i++){drag=null;pull=maxPull()*(.5+.25*i);swing={v:0,p:pull/maxPull()};await new Promise(r=>setTimeout(r,1500));}};
+// 表紙: 撞いた直後の輪が広がった一瞬で止める（言葉と指の印は消す）
+window.__poster=()=>{$("#say").style.display="none";strike(.9);hits=0;drag={};shake=0;still=performance.now()+620;};
+</script></body></html>

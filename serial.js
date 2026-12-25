@@ -1,0 +1,138 @@
+/* さわれる連載（2026-12-25）: AI が毎日1回ずつ育てる「さわれる物」。今日の1本の下に1枚だけ出し、押すと全画面で開く。
+   作品は AI が書いたプログラムなので、通信も端末の記憶も使えない箱（sandbox の iframe ＋ 中身の先頭に付ける CSP）の中だけで動かす。
+   箱の外（ここ）が持つのは、閉じる・音の出し方・あすの注文・次の回へ持ち越す物の記憶だけ。
+   作品の約束は scripts/serial/kimari.md。置き場所は serial/index.json と serial/<作品>/NN.json・NN.jpg。
+   app.js の store・esc・navigate・issueDay・READS_URL・SHOT を使う */
+let SERIAL = null; // serial/index.json。無ければ連載の1枚を出さない（ほかの画面はそのまま動く）
+async function loadSerial() { try { SERIAL = await getJson("serial/index.json"); } catch { SERIAL = null; } }
+
+const SBOX_CSP = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:";
+const serialPath = (w, n) => `serial/${w.slug}/${String(n).padStart(2, "0")}`;
+const serialMem = (slug) => { try { return JSON.parse(store.get(`air.s.${slug}`) || "{}") || {}; } catch { return {}; } };
+const serialKeep = (slug, patch) => store.set(`air.s.${slug}`, JSON.stringify({ ...serialMem(slug), ...patch }));
+const dayNo = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+const inScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c"); // <script> の中に置いても閉じタグにならない
+
+/* ── 今日画面の1枚 ── */
+function serialCard() {
+  const w = SERIAL?.works?.at(-1), ep = w?.eps?.at(-1);
+  if (!ep || SHOT) return "";
+  const today = dayNo(w.start, issueDay());
+  if (today > w.total + 2) return ""; // 終わって2日たったら出さない
+  const late = ep.n < Math.min(w.total, today), making = late && new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 16) < "09:00";
+  const mem = serialMem(w.slug), last = (mem.orders || []).find((o) => o.n === ep.n - 1);
+  const took = last && (ep.takes || []).includes(last.k) ? `<p class="s-took">注文の「${esc(last.t)}」が入っています。</p>` : "";
+  const dots = Array.from({ length: w.total }, (_, k) => {
+    const e = w.eps.find((x) => x.n === k + 1);
+    return e ? `<button onclick="openSerial('${esc(w.slug)}',${e.n})" aria-label="第${e.n}回"${e === ep ? ' aria-current="true"' : ""}>${e.n}</button>` : `<i>${k + 1}</i>`;
+  }).join("");
+  return `<section class="serial">
+    <div class="kick">さわれる連載 · 第${ep.n}回／全${w.total}回</div>
+    <h2 class="lhead">${esc(w.title)}</h2>
+    <p class="ldek">${late ? (making ? "きょうの回は、いま作っています。" : "きょうは休載です。") + "これまでの回は、このままさわれます。" : esc(ep.say)}</p>${took}
+    <button class="s-cover" style="background:${esc(w.bg)}" onclick="openSerial('${esc(w.slug)}',${ep.n})"><img src="${serialPath(w, ep.n)}.jpg" alt=""><span>さわる<small>約1分・音が出ます</small></span></button>
+    <div class="s-dots">${dots}</div>
+  </section>`;
+}
+window.openSerial = (slug, n) => navigate({ s: `${slug}-${n}` });
+const findSerial = (s) => {
+  const [, slug, n] = /^([a-z0-9]+)-(\d+)$/.exec(s || "") || [];
+  const w = SERIAL?.works?.find((x) => x.slug === slug), ep = w?.eps.find((x) => x.n === Number(n));
+  return ep ? { w, ep } : null;
+};
+
+/* ── 箱: URL の ?s=作品-回 で開き、閉じたら枠ごと捨てる（音も計算も止まる） ── */
+let sbox = null; // { key, el, off }
+function syncSerial(s) {
+  const f = findSerial(s), key = f ? s : null;
+  if (sbox && sbox.key !== key) { sbox.off(); sbox = null; }
+  if (key && !sbox) sbox = { key, ...openBox(f.w, f.ep) };
+}
+// iPhone の消音スイッチ: 「したがう」なら、消音中は鳴らず、聴いている音楽も止めない。「鳴らす」はその逆。枠の中からは変えられないので外で持つ
+const loudOn = () => store.get("air.loud") === "1";
+const setAudio = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
+
+function openBox(w, ep, src = null) {
+  const el = document.createElement("div");
+  el.className = "s-full"; el.tabIndex = -1; el.style.background = w.bg;
+  el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", `${w.title} 第${ep.n}回`);
+  const next = w.eps.find((x) => x.n === ep.n + 1), mem = serialMem(w.slug), mine = (mem.orders || []).find((o) => o.n === ep.n);
+  el.innerHTML = `<div class="s-bar">${navigator.audioSession ? `<button class="s-loud" aria-pressed="${loudOn()}">消音でも鳴らす</button>` : ""}<span>第${ep.n}回</span><button class="s-x" aria-label="閉じる">×</button></div>
+    <div class="s-stage"><img src="${serialPath(w, ep.n)}.jpg" alt=""><p class="s-msg" role="status"></p></div>
+    <div class="s-end" hidden>
+      <p class="s-next">${esc(ep.next)}</p>
+      ${next ? `<button class="s-go">つづきの第${next.n}回へ</button>` : ep.orders?.length ? `<p class="s-ask">${esc(ep.ask || "あす、どれを足しますか。")}</p>
+      <div class="s-ord">${ep.orders.map((o) => `<button data-k="${esc(o.k)}" aria-pressed="${mine?.k === o.k}">${esc(o.t)}</button>`).join("")}</div>
+      <div class="s-more"${mine ? "" : " hidden"}><p class="s-got" role="status">${mine ? `「${esc(mine.t)}」を受けとっています。` : ""}</p>
+      ${store.get("air.key") ? `<label>ほかに足したいこと<textarea rows="2" maxlength="300" placeholder="思いつきを、そのまま"></textarea></label>
+      <div class="s-row"><button class="s-send">送る</button><small>作品はだれでも見られます。名前などは書かないでください。</small></div>` : ""}</div>` : ""}
+      <button class="s-again">もうすこし、さわる</button>
+    </div>`;
+  const q = (s) => el.querySelector(s), stage = q(".s-stage");
+  let frame = null, ended = false, closed = false;
+  const fail = () => { if (!closed && !el.classList.contains("on")) q(".s-msg").textContent = "うまく動かせませんでした。右上の × で戻れます。"; };
+  const wait = setTimeout(fail, 9000);
+  const onMsg = (e) => {
+    if (!frame || e.source !== frame.contentWindow || e.data?.serial !== 1) return; // 自分の枠から来た合図だけを聞く
+    const { t, v } = e.data;
+    if (t === "ready") el.classList.add("on");
+    if (t === "touch") serialLog(w, ep, "o");
+    if (t === "keep" && v && typeof v === "object" && JSON.stringify(v).length <= 1000) serialKeep(w.slug, { keep: v });
+    if (t === "end" && !ended) { ended = true; serialLog(w, ep, "e"); setTimeout(() => { if (!closed) q(".s-end").hidden = false; }, 1800); }
+  };
+  addEventListener("message", onMsg);
+  (async () => {
+    try {
+      const html = src ?? (await getJson(`${serialPath(w, ep.n)}.json`)).html;
+      if (closed) return;
+      const m = serialMem(w.slug);
+      frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-scripts"); frame.setAttribute("allow", "autoplay"); frame.title = w.title;
+      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${SBOX_CSP}">`
+        + `<script>window.KEEP=${inScript(m.keep || {})};window.ORDERS=${inScript((m.orders || []).filter((o) => o.n < ep.n))};<\/script>` + html.replace(/^\s*<!doctype html>/i, "");
+      stage.append(frame);
+    } catch { fail(); }
+  })();
+  setAudio(loudOn() ? "playback" : "ambient");
+  document.body.style.overflow = "hidden";
+  document.body.append(el);
+  q(".s-x").onclick = () => closeSerial();
+  el.focus({ preventScroll: true });
+  if (q(".s-loud")) q(".s-loud").onclick = (e) => { const on = !loudOn(); store.set("air.loud", on ? "1" : "0"); e.currentTarget.setAttribute("aria-pressed", on); setAudio(on ? "playback" : "ambient"); };
+  q(".s-again").onclick = () => { q(".s-end").hidden = true; };
+  if (q(".s-go")) q(".s-go").onclick = () => navigate({ s: `${w.slug}-${next.n}` }, { push: false });
+  el.querySelectorAll(".s-ord button").forEach((b) => { b.onclick = () => {
+    const o = { n: ep.n, k: b.dataset.k, t: b.textContent };
+    serialKeep(w.slug, { orders: [...(serialMem(w.slug).orders || []).filter((x) => x.n !== ep.n), o].sort((a, c) => a.n - c.n) });
+    el.querySelectorAll(".s-ord button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    q(".s-more").hidden = false; q(".s-got").textContent = `「${o.t}」、受けとりました。`;
+    serialSend(w, ep, o, "");
+  }; });
+  if (q(".s-send")) q(".s-send").onclick = async (e) => {
+    const ta = q(".s-more textarea"), text = ta.value.trim(), b = e.currentTarget; if (!text) return;
+    b.disabled = true; q(".s-got").textContent = "送っています…";
+    const ok = await serialSend(w, ep, (serialMem(w.slug).orders || []).find((o) => o.n === ep.n), text);
+    b.disabled = false; if (ok) ta.value = "";
+    q(".s-got").textContent = ok ? "受けとりました。あすの回を作るときに読みます。" : "送れませんでした。文はそのまま残してあります。";
+  };
+  return { el, off() { closed = true; clearTimeout(wait); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.body.style.overflow = $("#overlay").hidden ? "" : "hidden"; } };
+}
+const closeSerial = () => { if (history.state?.hasItem) history.back(); else navigate({ s: null }, { push: false }); };
+addEventListener("keydown", (e) => { if (sbox && e.key === "Escape") { e.preventDefault(); closeSerial(); } });
+
+/* ── 受け皿へ: 注文とひとことは「ひとこと」と同じ道で、空いている記事の番号 v9 を使って送る（reads.mjs は v9 を選定に混ぜない）。
+   登録した端末だけが送る。端末の中の注文だけでも、次の回は変わる ── */
+async function serialSend(w, ep, o, text) {
+  if (SHOT || !READS_URL || !store.get("air.key")) return false;
+  try {
+    const body = { key: store.get("air.key"), k: "c", date: ep.date, id: "v9", text: `[${w.slug} ${ep.n}] ${o?.k || "-"} ${o?.t || ""}｜${text}` };
+    return (await (await fetch(READS_URL, { method: "POST", body: JSON.stringify(body) })).json()).ok === true;
+  } catch { return false; }
+}
+// さわった(o)・最後まで行った(e) を、回ごとに1度だけ記録する
+function serialLog(w, ep, kind) {
+  const me = store.get("air.key"), sent = serialMem(w.slug).sent || {};
+  if (SHOT || !READS_URL || !me || !navigator.sendBeacon || (sent[ep.n] || "").includes(kind)) return;
+  if (navigator.sendBeacon(READS_URL, JSON.stringify({ key: me, k: kind, date: ep.date, no: ep.n, id: "v9", type: "連載", genre: `${w.slug} 第${ep.n}回` })))
+    serialKeep(w.slug, { sent: { ...sent, [ep.n]: (sent[ep.n] || "") + kind } });
+}

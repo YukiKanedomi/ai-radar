@@ -179,5 +179,53 @@ footer{margin-top:28px;font-size:var(--fs-meta);color:var(--sub);text-align:cent
 .cbox button:disabled{opacity:.5;}
 .cbox .cmsg{font-size:var(--fs-sub);color:var(--sub);}
 
+/* ══ さわれる連載（serial.js・2026-12-25）: 今日の1本の下に1枚。押すと全画面の箱が開く ══ */
+.serial{margin:26px 0 6px;padding:26px 4px 0;border-top:3px solid var(--ink);}
+.serial .kick{color:var(--ink);}
+.s-took{margin:-4px 0 14px;font-size:var(--fs-sub);font-weight:800;color:var(--ink);}
+.s-cover{position:relative;display:block;width:100%;aspect-ratio:4/5;padding:0;border:0;border-radius:24px;overflow:hidden;}
+.s-cover img{width:100%;height:100%;object-fit:cover;display:block;}
+.s-cover span{position:absolute;left:16px;bottom:16px;padding:12px 22px;border-radius:999px;background:#fff;color:#1B1D22;font-weight:800;font-size:15px;}
+.s-cover small{margin-left:10px;font-weight:700;font-size:12px;color:#5F6269;}
+.s-cover:active{opacity:.85;}
+.s-dots{display:flex;justify-content:space-between;margin:14px 0 0;}
+.s-dots>*{width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:50%;border:0;background:none;font-size:var(--fs-sub);font-weight:800;font-style:normal;color:var(--sub);}
+.s-dots i{opacity:.7;}
+.s-dots button{color:var(--ink);background:var(--surface);} .s-dots [aria-current]{background:var(--ink);color:var(--base);}
+/* 箱。上の細い帯に閉じるボタンを置き、作品の画面には何も重ねない。上下の安全な余白もここで取る */
+.s-full{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;color:#EDE7DA;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
+.s-bar{flex:none;display:flex;align-items:center;gap:12px;height:52px;padding:0 6px 0 12px;font-size:var(--fs-meta);font-weight:700;}
+.s-bar span{margin-left:auto;opacity:.75;}
+.s-bar button{min-height:44px;border:0;background:none;color:inherit;font-weight:700;}
+.s-x{width:44px;font-size:22px;line-height:1;}
+.s-loud{padding:0 12px 0 2px;font-size:var(--fs-meta);} .s-loud::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border:1.5px solid currentColor;border-radius:50%;vertical-align:-2px;}
+.s-loud[aria-pressed="true"]::before{background:currentColor;box-shadow:inset 0 0 0 2px #0c1220;}
+.s-full:focus{outline:none;box-shadow:none;}
+.s-full :focus-visible{outline:2px solid #EDE7DA;outline-offset:-4px;box-shadow:none;}
+.s-stage{position:relative;flex:1;min-height:0;overflow:hidden;}
+.s-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.35;transition:opacity .3s;}
+.s-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;transition:opacity .4s;}
+.s-full.on .s-stage iframe{opacity:1;} .s-full.on .s-stage img{opacity:0;}
+.s-msg{position:absolute;left:24px;right:24px;top:40%;margin:0;text-align:center;font-size:15px;} .s-full.on .s-msg{display:none;}
+.s-end{position:absolute;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));max-height:82%;overflow:auto;max-width:520px;margin:0 auto;padding:22px 18px 8px;
+  border-radius:var(--r-l);background:var(--surface);color:var(--ink);animation:s-up .34s cubic-bezier(.2,.8,.3,1);}
+.s-end[hidden],.s-more[hidden]{display:none;}
+@keyframes s-up{from{transform:translateY(24px);opacity:0;}}
+.s-end p{margin:0;line-height:1.7;}
+.s-next{font-family:var(--mincho);font-size:19px;font-weight:800;line-break:strict;word-break:auto-phrase;}
+.s-ask{padding-top:14px;font-size:var(--fs-sub);font-weight:700;color:var(--sub);}
+.s-ord{display:grid;gap:8px;margin-top:8px;}
+.s-ord button,.s-go,.s-send{min-height:48px;padding:0 18px;border:0;border-radius:var(--r-m);background:color-mix(in srgb,var(--ink) 9%,var(--surface));color:var(--ink);font-size:15px;font-weight:800;}
+.s-ord button{text-align:left;}
+.s-ord [aria-pressed="true"],.s-go,.s-send{background:var(--ink);color:var(--base);}
+.s-go{width:100%;margin-top:14px;}
+.s-got{padding-top:12px;font-size:var(--fs-sub);font-weight:800;}
+.s-more label{display:block;margin-top:10px;font-size:var(--fs-sub);font-weight:700;}
+.s-more textarea{display:block;width:100%;margin-top:6px;padding:10px 12px;font:inherit;font-size:16px;font-weight:500;line-height:1.6;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);resize:none;}
+.s-row{display:flex;align-items:center;gap:12px;margin-top:8px;} .s-row small{flex:1;font-size:var(--fs-meta);line-height:1.6;color:var(--sub);}
+.s-send:disabled{opacity:.5;}
+.s-again{display:block;width:100%;min-height:48px;margin-top:4px;border:0;background:none;font-size:var(--fs-sub);font-weight:800;color:var(--sub);}
+
 @media (prefers-color-scheme:dark){.sheet-art,.th{filter:brightness(.88);} .sheet-art{box-shadow:none;}}
-@media (prefers-reduced-motion:reduce){.sheet.anim,.sheet.anim-close,.sheet-inner,.scrim,.app-nav{transition:none;}}
+@media (prefers-reduced-motion:reduce){.sheet.anim,.sheet.anim-close,.sheet-inner,.scrim,.app-nav,.s-stage *{transition:none;} .s-end{animation:none;}}

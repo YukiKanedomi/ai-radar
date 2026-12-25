@@ -21,11 +21,12 @@ try {
   if (!j.ok) throw new Error("合言葉が合わない");
   // シートが日付の列を日付型に変えるので、受け皿は "Mon Nov 23 2026 00:00:00 GMT+0900 …" の形で返してくる（2026-11-23 実測）。日本時間の YYYY-MM-DD に直す
   const ymd = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date(new Date(s).getTime() + 9 * 3600000).toISOString().slice(0, 10);
-  rows = (j.rows || []).map((r) => ({ ...r, date: ymd(r.date) }));
+  // 番号 v9 は「さわれる連載」の記録と注文（serial.js）。記事の選定には混ぜない（毎晩の係 scripts/serial/yoru.mjs だけが読む。2026-12-25）
+  rows = (j.rows || []).filter((r) => r.id !== "v9").map((r) => ({ ...r, date: ymd(r.date) }));
   // ひとこと（2026-11-24）: 本人がアプリの記事末尾・号の末尾から書いた自由記述。直近30日分を新しい順に
   const all = JSON.parse(readFileSync("data/issues.json", "utf8")).issues;
   const since = Date.now() - 30 * 86400000;
-  const cm = (j.comments || []).filter((c) => new Date(c.at).getTime() >= since).sort((a, b) => (a.at < b.at ? 1 : -1)).map((c) => {
+  const cm = (j.comments || []).filter((c) => c.id !== "v9" && new Date(c.at).getTime() >= since).sort((a, b) => (a.at < b.at ? 1 : -1)).map((c) => {
     const i = all.find((x) => x.date === c.date), x = i && [...i.deep, ...i.log, ...(i.videos || [])].find((y) => y.id === c.id);
     const about = x ? `${c.date} ${c.id}「${x.titleJa || x.title}」［${x.genre}］` : `${c.date} の号全体`;
     return `- ${new Date(new Date(c.at).getTime() + 9 * 3600000).toISOString().slice(0, 10)} に書いた / ${about}\n  ${String(c.text).replace(/\s*\n\s*/g, " / ")}`;

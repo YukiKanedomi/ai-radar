@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- 連載の箱（serial.js の srcdoc の枠）が、よそのページへ移れないようにする -->
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
 <title>AI活用レーダー</title>
 <meta name="description" content="面白いAI活用ネタを、探しに行かなくても毎朝手元に。">
 <meta name="color-scheme" content="light dark">
@@ -49,6 +51,7 @@ if (location.search.includes("shot=1")) document.addEventListener("DOMContentLoa
 });
 </script>
 <script src="art.js"></script>
+<script src="serial.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

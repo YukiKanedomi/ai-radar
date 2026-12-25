@@ -96,7 +96,7 @@ window.postComment = async (btn, date, id) => {
 
 /* ══ 状態とルーター ══ */
 const VIEWS = ["today", "explore", "review", "issue"];
-let state = { view: "today", date: null, item: null, period: null, q: "", vf: "issues" };
+let state = { view: "today", date: null, item: null, period: null, q: "", vf: "issues", s: null }; // s: 開いている連載（serial.js。例 kane-1）
 
 function parseState() {
   const p = new URLSearchParams(location.search);
@@ -114,6 +114,7 @@ function parseState() {
     period: p.get("period"),
     q: p.get("q") || "",
     vf: p.get("vf") || (view === "explore" ? state.vf || "issues" : "issues"),
+    s: p.get("s"),
   };
 }
 function buildQuery(s) {
@@ -124,6 +125,7 @@ function buildQuery(s) {
   if (s.period && s.view === "review") p.set("period", s.period);
   if (s.q && s.view === "explore") p.set("q", s.q);
   if (s.vf && s.vf !== "issues" && s.view === "explore") p.set("vf", s.vf);
+  if (s.s) p.set("s", s.s);
   const q = p.toString();
   return q ? "?" + q : location.pathname.replace(/\?.*/, "");
 }
@@ -133,10 +135,10 @@ function navigate(patch, { push = true } = {}) {
   if (push) history.replaceState({ ...history.state, y: scrollY }, "");
   state = { ...state, ...patch };
   const url = buildQuery(state);
-  const hist = { hasItem: !!state.item };
+  const hist = { hasItem: !!(state.item || state.s) };
   if (push) history.pushState(hist, "", url); else history.replaceState(hist, "", url);
   render();
-  if (push && !state.item) scrollTo(0, 0);
+  if (push && !state.item && !state.s) scrollTo(0, 0);
 }
 addEventListener("popstate", (e) => { parseState(); if (render()) scrollTo(0, e.state?.y || 0); });
 
@@ -144,7 +146,9 @@ addEventListener("popstate", (e) => { parseState(); if (render()) scrollTo(0, e.
 async function boot() {
   try {
     DATA = await getRecent();
+    const serial = loadSerial();
     try { WEEKLY = await (await fetch("data/weekly.json")).json(); } catch { WEEKLY = { weeks: [] }; }
+    await serial;
     const me = new URLSearchParams(location.search).get("me");
     if (me) store.set("air.key", me); // この端末を「本人の端末」として覚える（URL からはすぐ消える）
     flushReads();
@@ -179,8 +183,13 @@ async function checkNew() {
   if (!DATA || document.hidden || Date.now() - lastCheck < 60000) return;
   lastCheck = Date.now();
   try {
-    const d = await getJson("data/recent.json");
-    if (d.meta.currentIssue === DATA.meta.currentIssue) return;
+    const d = await getJson("data/recent.json"), was = JSON.stringify(SERIAL);
+    await loadSerial(); // 連載は号より15分ほどあとに届くので、号が同じでも見に行く
+    if (d.meta.currentIssue === DATA.meta.currentIssue) {
+      const box = $("#main .serial");
+      if (JSON.stringify(SERIAL) !== was && box) box.outerHTML = serialCard();
+      return;
+    }
     fresh = d;
     if (state.view === "today" && !state.item && scrollY < 600) return showNew();
     const b = $("#new-issue"); b.textContent = `第${d.issues[0].no}号が届きました`; b.hidden = false;
@@ -365,7 +374,7 @@ function issueTail(issue) {
 function todayView(issue) {
   const lead = leadOf(issue);
   if (!lead) return issueView(issue);
-  let h = articleHtml(lead, true) + othersHtml(issue, lead.item, "きょうのほか");
+  let h = articleHtml(lead, true) + serialCard() + othersHtml(issue, lead.item, "きょうのほか");
   const shelf = shelfItems(issue);
   if (shelf.length) {
     h += secHtml("読み残しから");
@@ -560,6 +569,7 @@ const sheetHtml = (found) => `<div class="sheet-inner">
   </div>`;
 
 function syncSheet() {
+  syncSerial(state.s);
   const key = state.item && state.date ? `${state.date}/${state.item}` : null;
   if (key && key !== openedKey) {
     const found = findItem(state.date, state.item);
