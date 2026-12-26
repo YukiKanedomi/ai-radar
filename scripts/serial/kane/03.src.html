@@ -1,0 +1,108 @@
+<!--say:けさは、重りを鐘へ運んだあと、雪の上に影だけが残らないようにしました。-->
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>大晦日までに、鐘をひとつ 第3回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第3回: 小さな重りを鐘にくっつけて、うなりを作る。
+   流れ: 丸太で撞く（うならない）→ 雪の上の重りを、鐘へ運ぶ → 撞く → 重りの高さで、うなりの速さが変わる → 1〜3秒に1回なら終わり
+   うなりの速さは、道具箱の K.modes（計算した値）から出す。重りの横の場所で、うなりの深さも変わる */
+const HOOK="あすは、撞く所と、撞く物を選びます。", RING="<br>丸太で、撞いてみよう。", SIDE=1.178, PI2=Math.PI*2;
+let kg=5, turn=0, rang=null, placed=false, felt=false; // 重りの重さ ／ 言葉の番号 ／ 重りを付けて鳴らした時 {t,p} ／ 画面にさわったか
+const wt={held:false,on:!!K.weight,used:!!K.weight,x:0,y:0,vx:0,vy:0,ox:0,oy:0,fx:0,fy:0,far:0};
+
+/* ── うなりの速さと深さ ── */
+let memo={k:null};
+function rate(y){ const k=Math.round(y*400); if(memo.k===k)return memo; // 重りを右前（67.5度）に付けたときの、いちばん低い音の分かれ方
+  const was=K.weight; K.weight={y,kg,a:SIDE}; const l=K.modes(); K.weight=was;
+  let lo=null,pa=null; for(const m of l)if(!lo||m.f<lo.f)lo=m;
+  for(const m of l)if(m!==lo&&m.n===lo.n&&m.f>=lo.f&&(!pa||m.f<pa.f))pa=m;
+  const b=pa?pa.f-lo.f:0; memo={k,p:b>1e-3?1/b:99,n:lo.n||2}; return memo; }
+const deep=(a,n)=>1-Math.abs(Math.cos(2*n*(a??SIDE))); // 撞く所から見た角度で、うなりの深さが決まる（0〜1）
+function judge(){ const w=K.weight; if(!w)return{k:"none"}; const r=rate(w.y),d=deep(w.a,r.n);
+  return{k:d<.3?"weak":r.p<1?"fast":r.p>3?"slow":"ok",p:r.p,d}; }
+function best(sec){ let y=0,d=1e9; for(let k=0;k<=36;k++){const h=K.geo.h*.9*k/36,e=Math.abs(Math.log(rate(h).p/sec));if(e<d){d=e;y=h;}} return y; }
+const words=(r,d)=>d<.3?"うなりが弱い所":r.p>12?"とてもゆっくり":r.p<.95?`1秒に${Math.round(10/r.p)/10}回`:`${Math.round(r.p*10)/10}秒に1回`;
+
+/* ── 重り: 雪の上から指で運んで、鐘にくっつける ── */
+const home=()=>[K.W*.3, K.ground+(K.H-62-K.ground)*.45];
+const girth=()=>Math.max(8,Math.cbrt(kg/36400)*K.geo.scale);
+const where=()=>wt.on&&K.geo.weight?K.geo.weight:[wt.x,wt.y];
+const keepW=()=>{const w=K.weight;if(w)K.keep({w:{y:+w.y.toFixed(3),kg:+kg.toFixed(2),a:+(w.a??SIDE).toFixed(3)}});};
+const tap=()=>K.audio.play(K.modes(),{gain:.1,hard:.9,span:1,lowpass:3600}); // 鐘にふれた「コツ」
+function aim(){ const tx=wt.fx+wt.ox, ty=wt.fy+wt.oy; wt.x=tx; wt.y=ty; const pk=K.pick(tx,ty); // 指の少し上に、重りを持つ
+  if(pk){ const fresh=!K.weight; K.weight={y:pk.y,kg,a:pk.a}; if(fresh&&wt.held)tap(); } else K.weight=null; }
+function attach(){ keepW(); K.log.call=true; turn++; rang={t:K.t,p:.35};
+  K.audio.play(K.modes(),{gain:.26,hard:.35,span:4.5,lowpass:2600});
+  K.say(K.ended?"重りを、うごかしました。<br>"+HOOK:"重りが、くっつきました。"+RING); }
+const grab={
+  hit(x,y){ if(K.still)return false; felt=true; const [bx,by]=where(); return Math.hypot(x-bx,y-by)<Math.max(28,girth()+14); },
+  down(x,y){ const [bx,by]=where(); Object.assign(wt,{held:true,far:0,fx:x,fy:y,ox:bx-x,oy:by-y}); },
+  move(x,y,dx,dy){ wt.fx=x; wt.fy=y; wt.far=Math.max(wt.far,Math.hypot(dx,dy)); if(wt.far>6){wt.used=true;aim();} },
+  up(){ wt.held=false;
+    if(wt.far<=6){ if(wt.on)tap(); else{ wt.vy=-320; if(!K.ended)K.say("重りを、鐘まで運ぼう。"); } return; }
+    wt.vx=wt.vy=0; wt.on=!!K.weight; if(wt.on)attach(); } };
+K.touch(grab);
+
+/* ── 撞いたとき ── */
+function finish(){ if(K.ended)return; keepW(); K.end(); const me=++turn;
+  K.say("うなりは、1〜3秒に1回が<br>ちょうどよいそうです。"); K.wait(3200).then(()=>{if(me===turn)K.say(HOOK);}); }
+K.on("strike",p=>{ const j=judge(), me=++turn; if(K.weight)rang={t:K.t,p};
+  const l={none:["まだ、うなりません。","小さな重りを、鐘にくっつけよう。"],weak:["ここは、うなりが弱い所です。","重りを、少し横へずらそう。"],
+    fast:["うなりが、せわしないです。","重りを、上へずらそう。"],slow:["うなりが、ゆっくりすぎます。","重りを、下へずらそう。"],ok:["ワーン、ワーン。","ちょうどよい、うなりです。"]}[j.k];
+  if(K.ended){ K.say((j.k==="ok"?l[1]:j.k==="none"?"重りを、くっつけよう。":l[0])+"<br>"+HOOK); return; }
+  K.say(l[0]+"<br>"+l[1]);
+  if(j.k==="ok")K.wait(2400).then(()=>{if(me===turn)finish();}); });
+
+/* ── 毎コマ: 持っている重り・雪へ戻る重り・検査の値 ── */
+K.on("frame",dt=>{
+  if(!placed){[wt.x,wt.y]=home();placed=true;}
+  if(wt.held){ if(wt.far>6){const k=Math.min(1,dt*10);wt.ox+=(0-wt.ox)*k;wt.oy+=(-40-wt.oy)*k;aim();} }
+  else if(!wt.on){ const [hx,hy]=home(); for(let s=0;s<2;s++){const h=dt/2;wt.vx+=((hx-wt.x)*130-wt.vx*15)*h;wt.vy+=((hy-wt.y)*130-wt.vy*15)*h;wt.x+=wt.vx*h;wt.y+=wt.vy*h;} }
+  const w=K.weight, r=w&&rate(w.y);
+  K.state.weight=w?{y:+w.y.toFixed(3),a:+(w.a??SIDE).toFixed(3),kg}:null; K.state.sec=r?+r.p.toFixed(2):null; K.state.held=wt.held; });
+
+/* ── 絵 ── */
+function ball(f,x,y,r,up){ if(!up){f.fillStyle="rgba(10,15,34,.35)";f.beginPath();f.ellipse(x,y+r*.85,r*1.05,r*.3,0,0,PI2);f.fill();} // 雪に置いたときだけ、真下に平たい影
+  const g=f.createRadialGradient(x-r*.35,y-r*.3,0,x,y,r*1.05);[[0,"#ffdca0"],[.3,"#b5793c"],[.75,"#4a3220"],[1,"#2b2a33"]].forEach(c=>g.addColorStop(...c));
+  f.fillStyle=g;f.beginPath();f.arc(x,y,r,0,PI2);f.fill(); }
+function hint(f,e){ if(wt.used||wt.on||wt.held||!(K.hits||e>9))return; // 手本: 指が、重りを鐘へ運ぶ
+  const c=e/2.8%1,[hx,hy]=home(),y=K.geo.h*.4,R=K.radius(y),[tx,ty]=K.proj(R*Math.cos(SIDE),y,R*Math.sin(SIDE)),u=K.ease((c-.15)/.6);
+  const x=K.mix(hx,tx,u),by=K.mix(hy,ty,u)-Math.sin(u*Math.PI)*30,a=c<.15?c/.15:c<.8?1:1-(c-.8)/.2;
+  f.save();f.globalAlpha=.5*a;ball(f,x,by,girth(),true);f.restore();K.finger(x,by+40*u,a); }
+function logRing(f,e){ if(felt||K.hits||K.ended)return; // はじめは、丸太の先を光の輪で囲む
+  const yh=(K.log.hold??.3)*K.geo.h,R=K.radius(yh),[bx,by]=K.proj(R,yh,0),x=bx+26,c=e/1.7%1;
+  f.save();f.strokeStyle=`rgba(255,214,148,${.8*(1-c)})`;f.lineWidth=2;f.beginPath();f.arc(x,by,24+c*18,0,PI2);f.stroke();f.restore(); }
+function gauge(f,e){ // うなりの速さを、はやい〜ゆっくりの線で見せる。点は、その速さで明るくなったり暗くなったりする
+  const y=K.H-40,x0=28,x1=K.W-28,P=p=>K.mix(x0,x1,K.clamp(Math.log(p/.25)/Math.log(48),0,1)),w=K.weight,r=w&&rate(w.y),font=s=>`600 ${s}px "Hiragino Mincho ProN","Yu Mincho",serif`;
+  f.save();f.lineCap="round";f.globalAlpha=w?1:.6;
+  f.strokeStyle="rgba(237,231,218,.35)";f.lineWidth=2;f.beginPath();f.moveTo(x0,y);f.lineTo(x1,y);f.stroke();
+  f.strokeStyle="rgba(241,180,92,.95)";f.lineWidth=5;f.beginPath();f.moveTo(P(1),y);f.lineTo(P(3),y);f.stroke();
+  f.font=font(12);f.fillStyle="rgba(237,231,218,.8)";f.textAlign="left";f.fillText("はやい",x0,y+22);f.textAlign="right";f.fillText("ゆっくり",x1,y+22);
+  f.fillStyle="#F1B45C";f.textAlign="center";f.fillText("ちょうど",(P(1)+P(3))/2,y+22);
+  f.font=font(13);
+  if(r){ const d=deep(w.a,r.n),b=1-d*(.5-.5*Math.cos(PI2*e/Math.max(.4,r.p))),x=P(r.p);
+    f.globalAlpha=1;K.glow(f,x,y,18,"255,214,148",.6*b);f.fillStyle="#FFE3B5";f.beginPath();f.arc(x,y,4+4*b,0,PI2);f.fill();
+    f.fillText(words(r,d),K.clamp(x,x0+50,x1-50),y-14); }
+  else{ f.fillStyle="rgba(237,231,218,.9)";f.fillText("うなりは、まだありません",K.W/2,y-14); }
+  f.restore(); }
+K.on("front",(f,dt,t)=>{ if(K.still)return; const [hx,hy]=home(),r=girth(),e=t/1000,w=K.weight,at=K.geo.weight;
+  if(!w&&!wt.on&&!wt.held){f.fillStyle="rgba(10,15,34,.28)";f.beginPath();f.ellipse(hx,hy+r*.8,r*1.6,r*.45,0,0,PI2);f.fill();} // 雪のくぼみ（重りが雪の上にいるときだけ）
+  if(w&&at&&rang){ const s=(t-rang.t)/1000; if(s<10){ const q=rate(w.y),d=deep(w.a,q.n),amp=rang.p*Math.exp(-s/2.6)*(1-d*(.5-.5*Math.cos(PI2*s/q.p))); // 重りのまわりが、うなりに合わせて息をする
+    if(amp>.02){f.save();f.globalCompositeOperation="lighter";K.glow(f,at[0],at[1],r*2+28*amp,"255,205,130",.75*amp);f.restore();} } }
+  if(!w&&!wt.on){ if(!wt.held&&!wt.used&&K.hits){const c=e/1.7%1;f.strokeStyle=`rgba(255,214,148,${.8*(1-c)})`;f.lineWidth=2;f.beginPath();f.arc(wt.x,wt.y,r+6+c*20,0,PI2);f.stroke();}
+    ball(f,wt.x,wt.y,r,wt.held); }
+  logRing(f,e); hint(f,e); gauge(f,e); });
+
+K.log.hint=true;
+K.start({data:DATA,say:(K.news||"きょうは、うなりを入れます。")+"<br>丸太を引いて、はなす。"});
+{ const g=DATA.grid[K.cur.i][K.cur.j],m=g.modes[0],q=m.u[0]**2+m.w[0]**2-m.v[0]**2; // 口に付けると1秒に2回うなる重さ（計算）。大きい鐘は、そのぶん重く
+  kg=K.weight&&K.weight.kg>0?K.weight.kg:q>0?+(4*K.size**4*m.mm/(m.f*q)).toFixed(2):5; }
+
+window.__poster=()=>{ if(!K.weight){K.weight={y:best(2),kg,a:SIDE};wt.on=true;} K.poster(); };
+window.__bot=async()=>{ await K.wait(200); await K.swing(.55); await K.wait(600);
+  const y=best(1.9),R=K.radius(y),[tx,ty]=K.proj(R*Math.cos(SIDE),y,R*Math.sin(SIDE)),[bx,by]=where();
+  grab.down(bx,by);
+  for(let k=1;k<=12;k++){const u=K.ease(k/12),x=K.mix(bx,tx,u),fy=K.mix(by,ty+40,u)-Math.sin(u*Math.PI)*30;grab.move(x,fy,x-bx,fy-by);await K.wait(50);}
+  await K.wait(300); grab.up(); await K.wait(500); await K.swing(.85);
+  for(let k=0;k<45&&!K.ended;k++)await K.wait(100); };
+</script></body></html>
