@@ -28,20 +28,20 @@
 
 ## 構成
 
+画面の細かな作り・収集源のつまずき・連載構想は `README.md`。
+
 - `scripts/collect.mjs` — 8源から候補収集 → `scripts/out/candidates-YYYY-MM-DD.json`（Node18+・依存なし）。3日続けて0本の源を `data/status.json` に書き、本人の端末の今日画面と `job-alerts.md` に出す
-- `scripts/yt-transcript.mjs` — YouTube字幕を平文で取得（依存: yt-dlp。`pip install --user yt-dlp` 済み・`python -m yt_dlp` で呼ぶ。言語は1つずつ試す方式=一括指定だと1言語の429で全体が死ぬ）
+- `scripts/yt-transcript.mjs` — YouTube字幕を平文で取得（依存: yt-dlp。Mac は専用の環境 `~/.venvs/claude` に導入ずみ・2026-12-27。言語は1つずつ試す方式=一括指定だと1言語の429で全体が死ぬ）
 - `data/issues.json` — 全号のデータ（正典）。起動時にアプリが読むのは直近15号の `data/recent.json`（公開時に `scripts/split.mjs` が作る。コミットしない）で、探す・振り返る・古い号を開いたときに全号を読む
 - `data/taste-profile.md` — 興味プロフィール（フィードバックで育つ）
 - `data/weekly.json` — 週の読み物（日曜の自動実行が追記。picks は号の date+id で記事にリンク）
 - `index.html` + `app.js` + `styles.css` + `art.js` — アプリ本体（ビルド不要の静的構成。壊れる部品を増やさない）。主ナビは「今日 / 探す / 振り返る」。画面と作りの経緯（デザイン・IA・本文の書式・読む動画・読んだ記録・ひとこと・圏外枠）は `README.md`、未決は `BACKLOG.md`。
   - 本文の書き方の正は `scripts/daily-collect-prompt.txt` の 3a-1。印（改行＝段落・行頭 `## `・`**太字**`・`==マーカー==`）を解釈するのは 2026-11-23 以降の号だけ（`MARKS_FROM`）。
   - 深掘りの絵（`deep[].art`）は毎朝のジョブが描き、公開ページにそのまま差し込む。`art.js` の `artProblem` を画面側と `scripts/validate.mjs` の両方が使う。**検査を緩めるときは、文字・リンク・style・外部参照を通さないこと。**
-  - 読んだ記録とひとこと: 受け皿は `scripts/reads-receiver.gs`（本人の Google スプレッドシートに付けた Apps Script）、集計は `scripts/reads.mjs` → `scripts/out/reads-summary.txt`（毎朝のジョブが選定の参考にする）。**URL と合言葉は `C:\Users\kanedomi\.claude-jobs\air-reads.json`（リポジトリに置かない）。集計は公開しない。** 受け皿の .gs を直したら、本人が Apps Script で「デプロイを管理 → 新バージョン」を押す必要がある。
-  - 今日画面は「開いたら本文」: 今日の1本（号の `lead`。無ければ深掘りの1本目）の本文をそのまま出し、その先にきょうのほかの記事の行、読み残しの棚（過去14号の未読を、端末で読んだ種類に近い順）が続く（`app.js` の `todayView`）。毎朝のジョブは今日の1本を d1 に置き、ほかの深掘りより長く書き（字数と選び方の正は `scripts/daily-collect-prompt.txt` の【今日の1本】）、深掘りに短い題 `head` と添え書き `dek` を付ける（無い号は titleJa を最初の「。」で分けて出す）。ナビは下に浮く帯。実例の採集と2案の見本は `research/2026-12-reading/`（コミットしない）。記事の頭は `headHtml`、一覧の行は `rowHtml` を全画面で使い回す（2026-12-22）。暗い画面は端末の設定に合わせて切り替わるので、色を足すときは明暗の両方で見る。
+  - 読んだ記録とひとこと: 受け皿は `scripts/reads-receiver.gs`（本人の Google スプレッドシートに付けた Apps Script）、集計は `scripts/reads.mjs` → `scripts/out/reads-summary.txt`（毎朝のジョブが選定の参考にする）。**URL と合言葉は `~/.claude-jobs/air-reads.json`（リポジトリに置かない）。集計は公開しない。** 受け皿の .gs を直したら、本人が Apps Script で「デプロイを管理 → 新バージョン」を押す必要がある。
   - 圏外枠は無い（`"wild"` は付けない。古い号の `"wild": true` と札の表示は残る）。
   - 引用画像（2026-12-14・本人了承。短信は 12-19 から）: 深掘りの本文の途中に元記事の画像を1〜2枚、短信には1枚出せる（記事の `figs` と本文の「[図1]」の行。`app.js` の `figHtml`）。**全体の決まり「他人の作品の画像は公開の場に置かない」への、この PJ の例外。範囲はここに書いた形だけ**: 写しをリポジトリに置かず元の場所から読み込む・出所を画像の下に書く・押すと元記事が開く（今日画面の行と棚の小さな絵に1枚目を出すときは、札に「画像 ○○」と書き、押すと記事が開く。2026-12-22 本人了承）・深掘りは2枚まで、短信は1枚まで、映像には付けない・毎朝のジョブが `scripts/figs.mjs` で落として目で見てから選ぶ（手順 4c）。画像ファイルそのものをコミットしない。
-- `scripts/daily-collect-prompt.txt` + `scripts/run-daily.ps1` — 毎朝の自動配信
-- `scripts/quotes.mjs` — 号の「」の言葉が元記事に本当にあるかを照らす（毎朝の手順5で1回走る。鳴っても発行は止めない）
+- `scripts/daily-collect-prompt.txt` + `scripts/run-daily.sh` — 毎朝の自動配信（`run-daily.ps1` は PC の頃の物）
 - **さわれる連載**: `serial.js`（今日の1本の下の1枚と、作品を動かす箱）＋ `serial/`（公開する作品。`index.json` が目次）＋ `scripts/serial/`（作る側）。くわしい作りは README の「さわれる連載」。
   - **作品は AI が書いたプログラムなので、箱（sandbox の iframe と CSP。通信も端末の記憶も使えない）の外では動かさない。** じかに開ける .html を公開フォルダに置かない（同じ場所に本人の合言葉を覚えた端末の記憶があるため）。
   - 毎朝、号が公開されたあとに `scripts/serial/yoru.mjs` が1回を作って公開する。止めるときは `scripts/serial/STOP` という空のファイルを置く。
@@ -51,21 +51,12 @@
 
 ## 毎朝のジョブ
 
-- Task Scheduler の `AIRadarDaily`（毎朝 7:15。収集 → 選定 → 検査 → 公開まで無人）。
-- 状態を見る: `Get-ScheduledTaskInfo -TaskName 'AIRadarDaily'`。ログは `scripts/run-daily.log`（終わりに `END (exit=0)` と、公開を確かめた行が出る）。
-- 止める: `Disable-ScheduledTask -TaskName 'AIRadarDaily'`（戻すのは `Enable-ScheduledTask`。登録は消さない）。
+- Mac の launchd `com.kanedomi.ai-radar`（毎朝 7:15。収集 → 選定 → 検査 → 公開 → 連載まで無人。2026-12-27 に PC の `AIRadarDaily` から移した）。登録用の plist は `scripts/launchd/`。
+- 状態を見る: `launchctl print gui/501/com.kanedomi.ai-radar`。ログは `scripts/run-daily.log`（終わりに `END (exit=0)` と、公開を確かめた行が出る）。
+- 止める: `launchctl bootout gui/501/com.kanedomi.ai-radar`（戻すのは `launchctl bootstrap gui/501 ~/Library/LaunchAgents/com.kanedomi.ai-radar.plist`）。
 
 ## フィードバック運用
 
 - **アプリ内の評価ボタンは無し**（感度良好/ノイズボタンは2026-07-18にオーナー意向で撤去）。2026-11-24 から、自由記述の「ひとこと」欄と、自動の「読んだ記録」がある（上の「構成」と `README.md`）。チャットでも自由に伝えてもらう（「○○系はもういい」「あれ良かった」等）→ セッションが taste-profile.md を更新する。
 
-## 収集源
-
-8源の取り方・レート制限・つまずいた所（YouTube はチャンネルRSS＋検索発見 など）は `README.md` の「収集源のメモ」と `scripts/collect.mjs`。
-
-- YouTube のチャンネルを足すとき: ハンドルの推測は別のチャンネルを掴む事故があった。channelId は動画の watch ページから取り、RSS のチャンネル名と最新動画を目で確かめる。
-- Reddit は 2026-12-22 に外した（フィードが 404/429。経緯は `README.md`）。
-
-## 連載構想（複数ページ化の種）
-
-タブ構成は現行の「今日 / 探す / 振り返る」（index.html が正。試してみたは 2026-09-12 撤去）。将来は違う色の連載（例: 特集号・ジャンル別ページ）を足してよい（1ページにこだわらない方針はオーナー確認済み 2026-07-18）。
+- YouTube のチャンネルを足すとき: 名前の推測で別のチャンネルを掴んだ事故がある。channelId は動画のページから取り、RSS の名前と最新の動画を見て確かめる。

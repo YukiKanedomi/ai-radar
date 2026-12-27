@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// さわれる連載の「夜の係」（2026-12-25）: きょうの回を作り、検査に通ったら公開する。朝の号が公開されたあと、run-daily.ps1 が1回だけ呼ぶ。
+// さわれる連載の「夜の係」（2026-12-25）: きょうの回を作り、検査に通ったら公開する。朝の号が公開されたあと、run-daily.sh が1回だけ呼ぶ。
 //   node scripts/serial/yoru.mjs                 きょうの回を作って公開
 //   node scripts/serial/yoru.mjs --dry --n 3     公開しない通し練習（scripts/out/yoru/ に作るだけ）。--orders <ファイル> で注文を手で渡せる
 //   --date 2026-12-26 きょうの日付（朝の仕事が渡す） ／ --until 08:12 この時刻をすぎたら、新しい作業を始めない
@@ -24,7 +24,7 @@ const END = arg("--until") ? at(arg("--until")) : Math.max(at("08:12"), Date.now
 const leftSec = () => (END - Date.now()) / 1000;
 const log = (s) => console.log(`${jst().slice(11, 19)} [連載] ${s}`);
 const kids = new Set(); // 起こした子のプログラム。途中で終わるときは、残さず止める
-const quit = (code, s) => { log(s); for (const k of kids) try { execFileSync("taskkill", ["/F", "/T", "/PID", String(k.pid)], { windowsHide: true, stdio: "ignore" }); } catch {} process.exit(code); };
+const quit = (code, s) => { log(s); for (const k of kids) try { k.kill("SIGKILL"); } catch {} process.exit(code); };
 const born = (p) => { kids.add(p); p.on("close", () => kids.delete(p)); return p; };
 setTimeout(() => quit(1, "終わりの時刻を8分すぎたので、打ち切った"), Math.max(60, leftSec() + 480) * 1000).unref();
 const pad = (n) => String(n).padStart(2, "0");
@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const read = (f) => existsSync(f) ? readFileSync(f, "utf8") : "";
 
 /* ── AI を呼ぶ。道具は持たせない（文章を返すだけ）。本体をじかに起こすので、時間切れで本当に止まる ── */
-const EXE = path.join(process.env.APPDATA, "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+const EXE = "/opt/homebrew/bin/claude";
 function ask({ prompt, system, images = [], model = "opus", sec = 420 }) {
   return new Promise((done) => {
     const dir = path.resolve(`scripts/out/yoru/tmp-${process.pid}-${Math.random().toString(36).slice(2, 7)}`), t0 = Date.now();
@@ -60,7 +60,7 @@ async function letters() {
   let rows = [];
   if (arg("--orders")) rows = JSON.parse(readFileSync(arg("--orders"), "utf8")); // 練習用。[{"id":"v9","text":"[kane 2] tori 鳥をとまらせる｜…"}] の形
   else try {
-    const c = JSON.parse(readFileSync("C:/Users/kanedomi/.claude-jobs/air-reads.json", "utf8"));
+    const c = JSON.parse(readFileSync("/Users/kanedomi/.claude-jobs/air-reads.json", "utf8"));
     const j = await (await fetch(`${c.url}?key=${encodeURIComponent(c.key)}&days=21`, { signal: AbortSignal.timeout(30000) })).json();
     if (!j.ok) throw new Error("受け皿が受けつけない");
     rows = (j.comments || []).sort((a, b) => (a.at < b.at ? -1 : 1));

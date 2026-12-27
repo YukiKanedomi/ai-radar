@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // 読んだ記録の集計（2026-11-23）。受け皿（scripts/reads-receiver.gs を Google Apps Script に置いた物）から
 // 直近60日の記録を取り、号のデータと照らして scripts/out/reads-summary.txt に書く。毎朝の選定が参考に読む。
-// 受け皿の URL と合言葉はリポジトリに置かない: C:\Users\kanedomi\.claude-jobs\air-reads.json に {"url":"…/exec","key":"…"}
+// 受け皿の URL と合言葉はリポジトリに置かない: ~/.claude-jobs/air-reads.json に {"url":"…/exec","key":"…"}
 // 集計は公開しない（scripts/out は git に入らない）。どんな失敗でも exit 0（発行を止めない）。
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 const OUT = "scripts/out/reads-summary.txt";
-const CONF = process.env.AIR_READS_CONF || "C:/Users/kanedomi/.claude-jobs/air-reads.json";
+const CONF = process.env.AIR_READS_CONF || "/Users/kanedomi/.claude-jobs/air-reads.json";
 let tail = ""; // 本人のひとこと。記録が少なくて集計を出さない日も、これは出す
 const finish = (text) => { mkdirSync("scripts/out", { recursive: true }); writeFileSync(OUT, text + tail + "\n"); console.log(text.split("\n")[0] + (tail ? "（ひとこと有り）" : "")); process.exit(0); };
 

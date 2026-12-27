@@ -1,7 +1,7 @@
 # 作品を、アプリと同じ箱（serial.js）の中で動かして調べる。赤字・固まり・終われない・小さい字・はみ出し・無音を数え、コマを撮る。
 #   python -X utf8 scripts/serial/check.py <作品.html か .json> <出力フォルダ> [--fast] [--keep JSON] [--orders JSON] [--engine webkit]
 # 最後の1行が JSON の結果。ok が false なら出さない。Chrome は同時に1つだけ動かす（ほかの検査が終わるまで待つ）
-import sys, os, re, json, time, random, pathlib, threading, functools, http.server, argparse, msvcrt, subprocess
+import sys, os, re, json, time, random, pathlib, threading, functools, http.server, argparse, fcntl, signal
 from PIL import Image
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -18,13 +18,13 @@ if len(html.encode()) > 400_000: bad.append(f"大きすぎる（{len(html.encode
 # ほかの検査と重ならないように順番を待つ
 (ROOT / "scripts/out").mkdir(exist_ok=True); lock = open(ROOT / "scripts/out/chrome.lock", "a+")
 for _ in range(300):
-    try: lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1); break
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
     except OSError: time.sleep(1)
 else: print(json.dumps({"ok": False, "broken": True, "bad": ["検査の順番が5分回ってこなかった"]}, ensure_ascii=False)); sys.exit(1)
 wait = time.time() - t0; pid = None
 def hang():  # 作品に終わらない繰り返しがあると、画面が返事をしなくなる。5分半で見切って（ふだんは2分前後。PC が混んだ日の早とちりを防ぐ）、自分のブラウザだけを止める
     print(json.dumps({"ok": False, "bad": bad + ["画面が固まって返事をしない（終わらない while など）"]}, ensure_ascii=False), flush=True)
-    if pid: subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    if pid: os.kill(pid, signal.SIGKILL)
     os._exit(1)
 dog = threading.Timer(330, hang); dog.daemon = True; dog.start()
 
@@ -48,7 +48,7 @@ if(document.documentElement.scrollWidth>W+1)r.push('横にはみ出し');return 
 fps = None; state = None; sounds = []; laps = {}; last = [time.time()]
 def lap(k): laps[k] = round(time.time() - last[0], 1); last[0] = time.time()
 with sync_playwright() as p:
-    args = ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"] if A.engine == "chromium" else []
+    args = ["--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu"] if A.engine == "chromium" else []
     b = getattr(p, A.engine).launch(args=args)
     # 閉じるのに20秒から3分かかることがある（PC が混んでいるとき）。自分が開いたブラウザの番号を控え、最後にその1つだけを止める
     pid = next((x["id"] for x in b.new_browser_cdp_session().send("SystemInfo.getProcessInfo")["processInfo"] if x["type"] == "browser"), None) if A.engine == "chromium" else None
@@ -109,7 +109,7 @@ with sync_playwright() as p:
         elif max([x for x in sounds if x is not None] or [1]) < .02: bad.append("音が小さすぎる")
     except StopIteration: pass
     except Exception as e: bad.append("検査の途中で止まった: " + str(e).split("\n")[0][:200])
-    if pid: subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    if pid: os.kill(pid, signal.SIGKILL)
     else: b.close()
     lap("閉じる")
 dog.cancel(); srv.shutdown()
