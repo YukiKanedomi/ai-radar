@@ -37,13 +37,13 @@ function serialCard() {
     ${w.seed ? `<button class="s-seed" onclick="openItem('${esc(w.seed.date)}','${esc(w.seed.id)}',this)">もとになった記事（${mdW(w.seed.date)}）</button>` : ""}
   </section>`;
 }
-/* ── いちばん上の小さな入口。1枚は記事の下にあって、記事を途中で閉じた日は目に入らないため。
-   まださわっていない回があるときだけ、色の輪が付く ── */
+/* ── 下の棚の先頭のカセット。1枚は記事の下にあって、記事を途中で閉じた日は目に入らないため。
+   まださわっていない回があるときだけ、橙の点が付く ── */
 const untouched = () => { const w = SERIAL.works.at(-1); return (serialMem(w.slug).tn || 0) < w.eps.at(-1).n; };
-function serialRing() {
+function serialCas() {
   const w = SERIAL?.works?.at(-1), ep = w?.eps?.at(-1);
   if (!ep || SHOT || dayNo(ep.date, issueDay()) - 1 > 3) return "";
-  return `<button class="s-ring${untouched() ? " on" : ""}" onclick="openSerial('${esc(w.slug)}',${ep.n})" aria-label="さわれる連載「${esc(w.title)}」第${ep.n}回を開く"><img src="${serialPath(w, ep.n)}.jpg" alt="" onerror="this.parentNode.remove()"></button>`;
+  return `<button class="s-cas${untouched() ? " new" : ""}" onclick="openSerial('${esc(w.slug)}',${ep.n})" aria-label="さわれる連載「${esc(w.title)}」第${ep.n}回を開く">${casHtml(11, `<img src="${serialPath(w, ep.n)}.jpg" alt="" onerror="this.remove()">`)}</button>`;
 }
 /* ── 「振り返る」の棚: これまでの作品。絵を押すと最後の回、数字でその回が開く ── */
 function serialShelf() {
@@ -149,7 +149,7 @@ function openBox(w, ep, src = null) {
     b.disabled = false; if (ok) ta.value = "";
     q(".s-got").textContent = ok ? `受けとりました。${orders.some(isNext) ? "次の作品を始める" : "あすの回を作る"}ときに読みます。` : "送れませんでした。文はそのまま残してあります。";
   };
-  return { el, off() { closed = true; clearTimeout(wait); clearTimeout(dim); document.removeEventListener("visibilitychange", awake); lock?.release(); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.querySelector(".s-ring")?.classList.toggle("on", untouched()); document.body.style.overflow = $("#overlay").hidden ? "" : "hidden"; } };
+  return { el, off() { closed = true; clearTimeout(wait); clearTimeout(dim); document.removeEventListener("visibilitychange", awake); lock?.release(); removeEventListener("message", onMsg); setAudio("auto"); el.remove(); document.querySelector(".s-cas")?.classList.toggle("new", untouched()); document.body.style.overflow = ""; } };
 }
 // ふつうは「戻る」と同じ。リンクからじかに開いたときや、作品が履歴を使ったときは戻る先が無いので、少し待って残っていたら、その場で閉じる
 const closeSerial = () => {

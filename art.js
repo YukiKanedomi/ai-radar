@@ -28,21 +28,15 @@ const mix = (a, b, t) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 // 号の色を、地の上の小さな字でも読める濃さ（明るさの差 4.5 以上）まで寄せる
 function readable(hex, ground, to) { let c = hex; for (let t = 0.04; contrast(c, ground) < 4.6 && t <= 1; t += 0.04) c = mix(hex, to, t); return c; }
 const darkMode = matchMedia("(prefers-color-scheme: dark)");
-let shownPalette = null;
-function paintBar() { if (shownPalette) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", darkMode.matches ? shownPalette.dark : shownPalette.bg); }
-darkMode.addEventListener?.("change", paintBar);
+function paintBar() { document.querySelector('meta[name="theme-color"]')?.setAttribute("content", document.documentElement.classList.contains("night") ? "#1A1B1D" : "#DEDAD7"); } // 机の色（styles.css の --base）
 function applyPalette(issue) {
   const p = paletteOf(issue), st = document.documentElement.style;
-  const dark = mix("#131417", p.c[0], 0.05), surface = mix("#1F2126", p.c[0], 0.06);
-  st.setProperty("--base-l", p.bg); st.setProperty("--base-d", dark); st.setProperty("--surface-d", surface);
   p.c.forEach((c, i) => {
     st.setProperty(`--c${i}`, c);
     st.setProperty(`--c${i}-on`, onColor(c));
     st.setProperty(`--c${i}-pop`, p.c[(i + 1) % 3]);
-    st.setProperty(`--c${i}-ink-l`, readable(c, p.bg, "#000000"));
-    st.setProperty(`--c${i}-ink-d`, readable(c, surface, "#FFFFFF"));
   });
-  shownPalette = { bg: p.bg, dark }; paintBar();
+  paintBar();
 }
 
 /* ── 絵の部品 ── */

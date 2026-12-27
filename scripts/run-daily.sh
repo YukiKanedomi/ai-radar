@@ -50,6 +50,9 @@ if [ $CODE -eq 0 ]; then
   [ -z "$live" ] && { CODE=5; WHY="$TODAY の号は書いたが、公開ページに出ない（gh run list を見る）"; }
 fi
 if [ $CODE -eq 0 ]; then
+  # カセットの絵（Codex が描く。3 分ほど、長くて 15 分）。描けなくても号は出ていて、画面はジャンルの絵を代わりに出す
+  python3 scripts/pics/pics.py --date "$TODAY" --push >>"$LOG" 2>&1; P=$?; log "pics exit=$P"
+  [ $P -ne 0 ] && alert pics "きょうの号に、絵が描けていない記事がある（scripts/run-daily.log と scripts/out/pics。あとから描くなら scripts/pics/pics.py --date $TODAY --push）"
   node scripts/serial/yoru.mjs --date "$TODAY" >>"$LOG" 2>&1; S=$?; log "serial exit=$S"
   [ $S -ne 0 ] && alert serial "きょうの連載の回が出ていない（scripts/run-daily.log と scripts/out/yoru）"
 else log "失敗: $WHY"; alert $CODE "$WHY"; fi

@@ -8,7 +8,7 @@
 <title>AI活用レーダー</title>
 <meta name="description" content="面白いAI活用ネタを、探しに行かなくても毎朝手元に。">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#F4F1EA">
+<meta name="theme-color" content="#DEDAD7">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
@@ -16,32 +16,42 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;500;700;800;900&family=Shippori+Mincho+B1:wght@800&family=Inter:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="img/body.webp">
 <link rel="stylesheet" href="styles.css">
+<script>
+// 明るさ（端末の設定。ボタンで選んだ端末はその明るさ）と字の大きさを、描く前に決める
+(() => { const c = document.documentElement.classList; let look = null, big = null;
+  try { look = localStorage.getItem("air.look"); big = localStorage.getItem("air.big"); } catch {}
+  if (look ? look === "dark" : matchMedia("(prefers-color-scheme: dark)").matches) c.add("night");
+  if (big) c.add("big"); })();
+</script>
 </head>
 <body>
 <div class="wrap">
   <header class="app-head">
-    <h1>AI活用レーダー</h1>
-    <p class="head-sub" id="head-sub"></p>
+    <div><h1>AI活用レーダー</h1><p class="head-sub" id="head-sub"></p></div>
+    <nav class="app-nav" aria-label="主要ページ">
+      <button data-nav="today">今日</button>
+      <button data-nav="explore">探す</button>
+      <button data-nav="review">振り返る</button>
+    </nav>
   </header>
-
-  <nav class="app-nav" aria-label="主要ページ">
-    <button data-nav="today">今日</button>
-    <button data-nav="explore">探す</button>
-    <button data-nav="review">振り返る</button>
-  </nav>
 
   <button id="new-issue" class="new-issue" hidden onclick="showNew()"></button>
   <main id="main" class="feed"><div class="t-state">受信中…</div></main>
 
-  <footer>要約は、収集した時点の元記事にもとづきます</footer>
+  <footer>
+    <nav class="app-nav" aria-label="主要ページ（下）">
+      <button data-nav="today">今日</button>
+      <button data-nav="explore">探す</button>
+      <button data-nav="review">振り返る</button>
+    </nav>
+    要約は、収集した時点の元記事にもとづきます。カセットの絵は AI が描いた想像図です
+  </footer>
 </div>
 
-<div class="overlay" id="overlay" hidden>
-  <div class="scrim" id="scrim"></div>
-  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="記事"></div>
-</div>
+<div class="rack" id="rack" role="group" aria-label="カセットの棚" hidden></div>
 
 <script>
 // 撮影QA用（?shot=1 のときのみ幅を固定。通常表示には影響しない）
