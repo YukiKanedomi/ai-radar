@@ -1,0 +1,134 @@
+<!--say:けさは、撞く所の印を鐘に付けました。高さと撞く物を変えて、いちばん澄む所をさがします。-->
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>大晦日までに、鐘をひとつ 第4回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第4回: 撞く高さを上下に動かし、撞く物を持ちかえる。
+   流れ: 丸太で撞く（口に近く、にごる）→ 鐘の上の印を上下に動かす → 撞く → いちばん澄む高さで撞くと、蓮の花がひらいて終わり
+   澄みぐあいは keisan.md 3 の式で計算する（決め方は仮）。撞く物は、音の硬さ（K.log.hard）を変える */
+const HOOK="あすは、全部を入れて鐘を鋳ます。",PI2=Math.PI*2,MA=.62,LO=.03,HI=.88;
+const TOOLS=[{k:"maruta",hard:0,w:"丸太"},{k:"kizuchi",hard:.3,w:"木づち"},{k:"koori",hard:.7,w:"氷の玉"}];
+let tool=0,turn=0,moved=false,swapT=-1e9,iceT=-1e9,lot=null,last=null,yb=.3,cLo=0,cHi=1,goodC=.9,G4=null;
+const hist=[],bits=[],mk={x:-99,y:-99,on:false,h0:0,far:0},lifted=[];
+const font=s=>`600 ${s}px "Hiragino Mincho ProN","Yu Mincho",serif`;
+
+/* ── 撞いたときの言葉: 撞いた直後は言葉が薄くなるので、少し待ってから出し、くっきり見せる ── */
+function lift(s){ const w=s.split("<br>")[0].replace(/<[^>]*>/g,"");
+  requestAnimationFrame(()=>{ let el=null;
+    for(const e of document.body.querySelectorAll("div,p,span"))if(!e.closest(".k-foot")&&e.textContent.indexOf(w)===0)el=e;
+    if(!el)return;
+    for(let e=el;e&&e!==document.body;e=e.parentElement){ if(+getComputedStyle(e).opacity<.95){e.style.transition="opacity .3s";e.style.opacity="1";lifted.push(e);} }
+    el.style.textShadow="0 1px 3px rgba(0,0,0,.85),0 0 12px rgba(10,14,28,.9)";lifted.push(el); }); }
+function say4(s,d){ const me=turn; K.wait(d).then(()=>{ if(me!==turn)return; K.say(s); lift(s); }); }
+
+/* ── 澄みぐあい（keisan.md 3 の式） ── */
+const at=(g,a,z)=>{const p=g.prof;let k=1;while(k<p.length-1&&p[k][1]<z)k++;
+  const t=(z-p[k-1][1])/(p[k][1]-p[k-1][1]);return a[k-1]+(a[k]-a[k-1])*Math.max(0,Math.min(1,t));};
+const soft=(f,T)=>{const x=2*f*T;return Math.abs(x-1)<1e-3?Math.PI/4:Math.abs(Math.cos(Math.PI*x/2)/(1-x*x));};
+function parts4(g,z,T=.0011){ const e=(m,q)=>at(g,m.u,q)**2/m.mm,mx=Math.max(...g.modes.map(m=>e(m,g.H*.215)));
+  return g.modes.map(m=>({n:m.n,a:e(m,z)/mx*soft(m.f,T)})); }
+function clarity(g,z){ const s={};let a=0,b=0;for(const m of parts4(g,z)){if(s[m.n])b+=m.a;else{s[m.n]=1;a+=m.a;}}return a/((a+b)||1); }
+const clearAt=y=>clarity(G4,y*G4.H);
+const norm=c=>K.clamp((c-cLo)/((cHi-cLo)||1),0,1);
+function survey(){ G4=DATA.grid[Math.round(K.cur.i)][Math.round(K.cur.j)];cLo=1;cHi=0;
+  for(let k=0;k<=44;k++){const y=LO+(HI-LO)*k/44,c=clearAt(y);if(c>cHi){cHi=c;yb=y;}cLo=Math.min(cLo,c);}
+  goodC=cHi-.2*(cHi-cLo); }
+
+/* ── 撞く所の印: 鐘の上を、指で上下に動かす ── */
+const spot=y=>{const h=y*K.geo.h,R=K.radius(h);return K.proj(R*Math.cos(MA),h,R*Math.sin(MA));};
+const span=()=>Math.max(60,K.geo.rim-K.geo.crown);
+const setHold=v=>{K.log.hold=K.clamp(v,LO,HI);};
+const mark={
+  hit(x,y){ if(K.still)return false; return Math.hypot(x-mk.x,y-mk.y)<28||!!K.pick(x,y); },
+  down(x,y){ mk.on=true;mk.far=0; if(Math.hypot(x-mk.x,y-mk.y)>=28){const p=K.pick(x,y);if(p)setHold(p.y/K.geo.h);} mk.h0=K.log.hold; },
+  move(x,y,dx,dy){ mk.far=Math.max(mk.far,Math.abs(dy)); setHold(mk.h0-dy/span()); },
+  up(){ mk.on=false;moved=true;K.log.call=true;++turn;
+    K.say("撞く所を、うごかしました。<br>"+(K.ended?HOOK:"引いて、撞いてみよう。")); } };
+K.touch(mark);
+
+/* ── 撞く物を持ちかえる ── */
+function pick4(k){ tool=k;K.log.hard=TOOLS[k].hard;swapT=K.t;++turn;
+  const l=[["丸太に、持ちかえました。","やわらかい音です。"],["木づちに、持ちかえました。","音が、かたくなります。"],["氷の玉に、持ちかえました。","かん高い音がまじります。"]][k];
+  K.say(l[0]+"<br>"+(K.ended?HOOK:l[1])); }
+const wood=K.log.draw;
+K.log.draw=(f,x,y,h)=>{ if(tool===0)return wood(f,x,y,h);
+  const end=x+K.W*.62+30,ph=h*.36,pop=K.ease((K.t-swapT)/320),px=x+h*.8;
+  f.fillStyle=K.shade(f,0,y-ph/2,0,y+ph/2,["#9a774d","#6f5032","#2a1c13"]);f.fillRect(px,y-ph/2,end-px,ph);
+  if(tool===1){ const s=.55+.45*pop,hw=h*.82*s,hh=h*1.05*s,l=x+2;
+    f.fillStyle=K.shade(f,0,y-hh/2,0,y+hh/2,["#c9a06c","#8a6239","#3b2716"]);f.beginPath();f[f.roundRect?"roundRect":"rect"](l,y-hh/2,hw,hh,hh*.12);f.fill();
+    f.strokeStyle="rgba(40,22,10,.35)";f.lineWidth=1;f.beginPath();for(let k=1;k<4;k++){const v=y-hh/2+hh*k/4;f.moveTo(l+6,v);f.lineTo(l+hw-2,v+1);}f.stroke();
+    f.fillStyle="#e0bf8e";f.beginPath();f.ellipse(l+3,y,Math.max(1,hw*.07),hh/2-1,0,0,PI2);f.fill(); }
+  else{ const r=h*.47*K.ease((K.t-iceT)/900)*(.55+.45*pop),cx=x+h*.47; if(r<1)return;
+    const g=f.createRadialGradient(cx-r*.35,y-r*.35,r*.05,cx,y,r);
+    [[0,"rgba(255,255,255,.97)"],[.35,"rgba(200,230,255,.8)"],[.85,"rgba(120,170,230,.6)"],[1,"rgba(80,120,180,.75)"]].forEach(c=>g.addColorStop(...c));
+    f.fillStyle=g;f.beginPath();f.arc(cx,y,r,0,PI2);f.fill();
+    f.strokeStyle="rgba(235,248,255,.7)";f.lineWidth=1.2;f.beginPath();f.arc(cx,y,r*.72,-2.4,-1.5);f.stroke(); } };
+
+/* ── 撞いたとき ── */
+function found(y){ K.keep({hit:+y.toFixed(3)}); lot={y,t:K.t}; K.end(); const [x,z]=spot(y);
+  for(let k=0;k<28;k++){const a=Math.random()*PI2,v=30+Math.random()*90;bits.push({x,y:z,vx:Math.cos(a)*v,vy:Math.sin(a)*v-50,l:1.4+Math.random()*1.2,r:1+Math.random()*1.8,c:"255,214,150",g:-25});}
+  say4("いちばん澄む所が、<br>見つかりました。",150);
+  say4("丸太が当たる所には、<br>蓮の花の飾りがあります。",2800);
+  say4("撞く所は、ここに決めました。<br>"+HOOK,6200); }
+K.on("strike",(p,o)=>{ const y=o.y,c=clearAt(y),q=norm(c),good=c>=goodC;++turn;
+  hist.push({y,q});if(hist.length>12)hist.shift();last={q,t:K.t};
+  if(tool===2){ const [x,z]=o.at;iceT=K.t;
+    for(let k=0;k<18;k++){const a=-Math.PI*.15-Math.random()*Math.PI*.7,v=80+Math.random()*170;bits.push({x:x+8,y:z,vx:Math.abs(Math.cos(a))*v,vy:Math.sin(a)*v,l:.9+Math.random()*.6,r:1.5+Math.random()*2.2,c:"205,232,255",g:520,ice:1});} }
+  if(bits.length>140)bits.splice(0,bits.length-140);
+  if(K.ended){ if(good){K.keep({hit:+y.toFixed(3)});if(Math.abs(y-lot.y)>.02)lot={y,t:K.t};}
+    say4((good?"ここが、いちばん澄む所です。":y<yb?"下は、音がにごります。":"上は、高い音が強くなります。")+"<br>"+HOOK,150); return; }
+  if(good){found(y);return;}
+  say4(y<yb?"音が、まだにごっています。<br>撞く所を、上へずらそう。":"高い音が、強くなりました。<br>撞く所を、下へずらそう。",150); });
+
+/* ── 絵 ── */
+function lotus(f,t){ const [x,y]=spot(lot.y),s=Math.max(12,.075*K.geo.scale),a=(t-lot.t)/1000,hitG=last?Math.exp(-Math.max(0,t-last.t)/700):0,gl=.35+.9*Math.exp(-Math.max(0,a)/1.4)+.5*hitG;
+  f.save();f.globalCompositeOperation="lighter";K.glow(f,x,y,s*(2.4+1.5*Math.exp(-Math.max(0,a)/1.2)),"255,205,130",.5*Math.min(1,gl));
+  f.translate(x,y);f.scale(.74,1);
+  for(const [n,len,wid,rot,dl] of[[8,1,.36,0,.15],[8,.62,.3,Math.PI/8,.55]])for(let k=0;k<n;k++){
+    const o=K.ease((a-dl-k*.08)/.9);if(o<=0)continue;const L=s*len*(.25+.75*o),W=s*wid*o;
+    f.save();f.rotate(rot+k/n*PI2);f.fillStyle=`rgba(255,${190+40*o|0},125,${(.22+.5*o)*Math.min(1,gl)})`;
+    f.beginPath();f.moveTo(0,0);f.quadraticCurveTo(W,-L*.45,0,-L);f.quadraticCurveTo(-W,-L*.45,0,0);f.fill();f.restore(); }
+  f.fillStyle=`rgba(255,236,185,${.7*Math.min(1,gl)})`;f.beginPath();f.arc(0,0,s*.2,0,PI2);f.fill();f.restore(); }
+function flyBits(f,dt){ f.save();f.globalCompositeOperation="lighter";
+  for(let k=bits.length-1;k>=0;k--){const b=bits[k];b.vy+=b.g*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.l-=dt;if(b.l<=0){bits.splice(k,1);continue;}
+    f.fillStyle=`rgba(${b.c},${Math.min(1,b.l)*.9})`;f.beginPath();
+    if(b.ice){f.moveTo(b.x,b.y-b.r);f.lineTo(b.x+b.r*.6,b.y);f.lineTo(b.x,b.y+b.r);f.lineTo(b.x-b.r*.6,b.y);}else f.arc(b.x,b.y,b.r,0,PI2);f.fill();}
+  f.restore(); }
+function dots(f){ for(const h of hist){const [x,y]=spot(h.y);f.fillStyle=`rgba(255,214,148,${.25+.6*h.q})`;f.beginPath();f.arc(x,y,2.5+2.5*h.q,0,PI2);f.fill();} }
+function marker(f,e){ const [x,y]=spot(K.log.hold);mk.x=x;mk.y=y;const on=mk.on;
+  f.save();if(!moved&&K.hits&&!K.ended){const c=e/1.6%1;f.strokeStyle=`rgba(255,214,148,${.8*(1-c)})`;f.lineWidth=2;f.beginPath();f.arc(x,y,15+c*18,0,PI2);f.stroke();}
+  f.lineWidth=2;f.strokeStyle=on?"#FFE3B5":"rgba(241,180,92,.95)";f.fillStyle=on?"rgba(241,180,92,.4)":"rgba(14,20,36,.5)";
+  f.beginPath();f.arc(x,y,13,0,PI2);f.fill();f.stroke();f.fillStyle="#FFE3B5";f.beginPath();f.arc(x,y,3,0,PI2);f.fill();
+  f.lineCap=f.lineJoin="round";f.lineWidth=2.2;f.strokeStyle="#FFE3B5";
+  for(const d of[-1,1]){const c=y+d*21;f.beginPath();f.moveTo(x-6,c-3*d);f.lineTo(x,c+3*d);f.lineTo(x+6,c-3*d);f.stroke();}
+  f.restore(); }
+function gauge(f,t){ const y=K.H-86,x0=24,x1=K.W-24,a=x0+48,b=x1-38;
+  f.save();f.font=font(12);f.textBaseline="middle";f.fillStyle="rgba(237,231,218,.85)";f.textAlign="left";f.fillText("にごる",x0,y);f.textAlign="right";f.fillText("すむ",x1,y);
+  const g=f.createLinearGradient(a,0,b,0);g.addColorStop(0,"rgba(140,150,175,.5)");g.addColorStop(1,"rgba(255,214,148,.95)");
+  f.strokeStyle=g;f.lineWidth=3;f.lineCap="round";f.beginPath();f.moveTo(a,y);f.lineTo(b,y);f.stroke();
+  for(const h of hist){f.fillStyle="rgba(237,231,218,.45)";f.beginPath();f.arc(K.mix(a,b,h.q),y,3,0,PI2);f.fill();}
+  if(last){const x=K.mix(a,b,last.q),k=Math.exp(-Math.max(0,t-last.t)/900);K.glow(f,x,y,14+10*k,"255,214,148",.5+.4*k);f.fillStyle="#FFE3B5";f.beginPath();f.arc(x,y,5+2*k,0,PI2);f.fill();}
+  else{f.textAlign="center";f.fillStyle="rgba(237,231,218,.6)";f.fillText("撞くと、ここに出ます",(a+b)/2,y-16);}
+  f.restore(); }
+function demo(e){ if(moved||!K.hits||K.ended||mk.on)return; const c=e/2.6%1,u=K.ease((c-.2)/.5),al=c<.15?c/.15:c<.8?1:1-(c-.8)/.2,d=K.log.hold<yb?-1:1;
+  K.finger(mk.x-6,mk.y-8+d*48*u,al); }
+K.on("front",(f,dt,t)=>{ if(lot)lotus(f,t); if(K.still)return; const e=t/1000;
+  flyBits(f,dt); dots(f); marker(f,e); gauge(f,t); demo(e); });
+K.on("frame",()=>{ K.state.hold=+K.log.hold.toFixed(3); K.state.tool=TOOLS[tool].k; K.state.clear=last?+last.q.toFixed(2):null; K.state.best=+yb.toFixed(3); K.state.found=!!lot; });
+
+/* ── 始める ── */
+K.log.hint=true;
+K.start({data:DATA,say:(K.news||"きょうは、撞く所と物を選びます。")+"<br>丸太を引いて、はなす。"});
+survey();
+setHold(clearAt(.05)<goodC?.05:clearAt(HI)<goodC?HI:.05);
+K.button(TOOLS.map((o,k)=>[o.w,()=>pick4(k)]));
+
+window.__poster=()=>{ for(const e of lifted){e.style.opacity="";e.style.transition="";e.style.textShadow="";} lifted.length=0;
+  setHold(yb); lot={y:yb,t:K.t-1800}; K.poster(); };
+window.__bot=async()=>{ await K.wait(200); await K.swing(.55); await K.wait(700);
+  const h0=K.log.hold,d=-(yb-h0)*span(); mark.down(mk.x,mk.y);
+  for(let k=1;k<=10;k++){mark.move(mk.x,mk.y,0,d*k/10);await K.wait(40);} mark.up();
+  const bt=document.querySelectorAll(".k-foot button")[1]; if(bt)bt.click(); else pick4(1);
+  await K.wait(400); await K.swing(.8);
+  for(let k=0;k<30&&!K.ended;k++)await K.wait(100); };
+</script></body></html>
