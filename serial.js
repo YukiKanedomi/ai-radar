@@ -118,6 +118,7 @@ function openBox(w, ep, src = null) {
       frame.setAttribute("sandbox", "allow-scripts"); frame.setAttribute("allow", "autoplay"); frame.title = w.title;
       frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${SBOX_CSP}">`
         + `<script>delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;window.KEEP=${inScript(m.keep || {})};window.ORDERS=${inScript((m.orders || []).filter((o) => o.n < ep.n && !isNext(o)).map(({ n, k, t }) => ({ n, k, t })))};<\/script>` + html.replace(/^\s*<!doctype html>/i, "");
+      frame.addEventListener("touchstart", () => {}, { passive: true }); // iPhone の Safari は、これが無いと枠の中へ指の動きを渡さない
       stage.append(frame);
     } catch { fail(); }
   })();
