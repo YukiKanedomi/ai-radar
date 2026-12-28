@@ -1,0 +1,242 @@
+<!--say:けさは、ここまでの全部を入れて鐘を鋳ます。型を割ると、あなたの鐘が出てきます。-->
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>大晦日までに、鐘をひとつ 第5回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第5回: 溶けた青銅を、指で流しこむ。冷めたら、型をたたいて割る。
+   流れ: 指で押すと、とりべがかたむき、青銅が上の湯口から入り、上の溝を通って左右の溝を流れ落ち、型のすきまが下から赤く満ちる → 冷めるのを待つ → 型を3回たたいて割る → 鐘が出てくる → 丸太で撞くと、はじめての音。そこで終わり
+   型の中は、断面で見せる（外の型と内の型のあいだが、鐘になる所）。冷める速さは作品の都合で縮めてある */
+const HOOK="あすは、鐘を吊りに行きます。",PI2=Math.PI*2;
+let phase="pour",level=0,tilt=0,flow=0,press=false,reach=0,poured=false,midSaid=false,nudged=false,lastRel=0,cool=0,waitSaid=false,fast=1,ladleA=1,taps=0,shake=0,turn=0,firstHit=true,keepPour=false,inner=null,hiss=null;
+const cracks=[],shards=[],motes=[],dirt=[],lifted=[],rings=[];
+const SPECK=Array.from({length:80},(_,k)=>({u:Math.random(),v:Math.random(),r:.6+Math.random()*1.6,a:.06+Math.random()*.16,lt:k%3===0}));
+
+/* ── 言葉: さわった直後は言葉が薄くなるので、くっきり見せる ── */
+function lift(s){ const w=s.split("<br>")[0].replace(/<[^>]*>/g,"");
+  requestAnimationFrame(()=>{ let el=null;
+    for(const e of document.body.querySelectorAll("div,p,span"))if(!e.closest(".k-foot")&&e.textContent.indexOf(w)===0)el=e;
+    if(!el)return;
+    for(let e=el;e&&e!==document.body;e=e.parentElement){ if(+getComputedStyle(e).opacity<.95){e.style.transition="opacity .3s";e.style.opacity="1";lifted.push(e);} }
+    el.style.textShadow="0 1px 3px rgba(0,0,0,.85),0 0 12px rgba(10,14,28,.9)";lifted.push(el); }); }
+function sayL(s){ K.say(s); lift(s); }
+function say5(s,d){ const me=turn; K.wait(d).then(()=>{ if(me!==turn)return; K.say(s); lift(s); }); }
+
+/* ── 音: 流しこむ音と、型をたたく音。どちらも計算で作る（それらしく作った物） ── */
+function hissOn(){ const ac=K.audio.ctx; if(!ac||hiss)return;
+  try{ const sr=ac.sampleRate,n=sr*2|0,bu=ac.createBuffer(1,n,sr),d=bu.getChannelData(0);let z=0;for(let i=0;i<n;i++){z+=(Math.random()*2-1-z)*.1;d[i]=z*2.2;}
+    const s=ac.createBufferSource(),l=ac.createBiquadFilter(),g=ac.createGain();s.buffer=bu;s.loop=true;l.type="bandpass";l.frequency.value=420;l.Q.value=.7;g.gain.value=0;
+    s.connect(l);l.connect(g);g.connect(ac.destination);s.start();hiss={s,g,v:0,done:false}; }catch(e){} }
+function hissTo(v){ const ac=K.audio.ctx; if(!hiss||hiss.done||!ac)return; if(Math.abs(v-hiss.v)<.02&&!(v===0&&hiss.v!==0))return;
+  hiss.v=v; hiss.g.gain.setTargetAtTime(v,ac.currentTime,.07); }
+function hissOff(){ const ac=K.audio.ctx; if(!hiss||hiss.done||!ac)return; hiss.done=true;
+  try{hiss.g.gain.setTargetAtTime(0,ac.currentTime,.12);hiss.s.stop(ac.currentTime+1.2);}catch(e){} }
+function thud(k){ const ac=K.audio.ctx; if(!ac)return;
+  try{ const sr=ac.sampleRate,big=k>3,n=Math.floor(sr*(big?.8:.25)),bu=ac.createBuffer(1,n,sr),d=bu.getChannelData(0),dk=sr*(big?.2:.04),lo=PI2*(big?70:100-k*10)/sr;let z=0,gr=0;
+    for(let i=0;i<n;i++){ z+=(Math.random()*2-1-z)*(big?.22:.16); d[i]=z*Math.exp(-i/dk)*2.6+Math.sin(lo*i)*Math.exp(-i/(sr*.07))*.55;
+      if(big){ if(Math.random()<.002)gr=.4+Math.random()*.6; gr*=.996; d[i]+=(Math.random()*2-1)*gr*.35*Math.exp(-i/(sr*.5)); } }
+    const s=ac.createBufferSource(),g=ac.createGain();s.buffer=bu;g.gain.value=.6;s.connect(g);g.connect(ac.destination);s.start(); }catch(e){} }
+document.addEventListener("visibilitychange",()=>{ if(document.hidden){press=false;hissTo(0);} });
+
+/* ── 型の置き場所: 鐘のまわりを、土の型がつつむ ── */
+function box(){ const g=K.geo,w=g.right-g.left,pad=K.clamp(w*.075,10,18),x0=g.left-pad,x1=g.right+pad,y0=g.crown-pad*1.6,y1=K.ground+6;
+  return {x0,x1,y0,y1,w:x1-x0,h:y1-y0,cx:g.mouth[0]}; }
+function moldPath(c,b){ const r=Math.min(b.w*.2,b.h*.25); c.beginPath(); c.moveTo(b.x0,b.y1); c.lineTo(b.x0,b.y0+r); c.quadraticCurveTo(b.x0,b.y0,b.x0+r,b.y0);
+  c.lineTo(b.x1-r,b.y0); c.quadraticCurveTo(b.x1,b.y0,b.x1,b.y0+r); c.lineTo(b.x1,b.y1); c.closePath(); }
+function makeInner(){ const n=K.form(K.cur.i,K.cur.j).n,l=[]; for(let k=0;k<n.length;k+=4)l.push([n[k],n[k+1]]); inner=l; }
+function corePath(c,b){ const n=inner,last=n.length-1; let p=K.proj(-n[0][0],n[0][1]); c.beginPath(); c.moveTo(p[0],b.y1+2);
+  for(let k=0;k<=last;k++){p=K.proj(-n[k][0],n[k][1]);c.lineTo(p[0],p[1]);}
+  for(let k=last;k>=0;k--){p=K.proj(n[k][0],n[k][1]);c.lineTo(p[0],p[1]);}
+  c.lineTo(p[0],b.y1+2); c.closePath(); }
+const HOT=[255,128,46],MID=[176,52,26],COLD=[78,58,44];
+function metal(c,t){ if(c>=.999)return `rgb(255,${120+16*Math.sin(t*.013)|0},44)`;
+  const [p,q,u]=c>.5?[MID,HOT,(c-.5)*2]:[COLD,MID,c*2]; return `rgb(${p.map((v,k)=>Math.round(v+(q[k]-v)*u)).join()})`; }
+
+/* ── とりべ（溶けた青銅を運ぶ器） ── */
+function ladle(){ const b=box(),s=K.clamp(Math.min(K.W*.068,(K.ground-K.beam.y)*.06),16,28),cupY=b.y0-13,px=b.cx+Math.max(10,s*.5),py=Math.max(K.beam.y+K.beam.h+s*.2,cupY-s)-(1-ladleA)*24;
+  return {b,s,cupY,px,py}; }
+function drawLadle(f,t){ if(ladleA<=.01)return; const {b,s,cupY,px,py}=ladle(),a=-tilt*.48,pour=keepPour||(flow>.03&&level<1&&phase==="pour");
+  f.save(); f.globalAlpha=ladleA;
+  if(pour){ const w=1.5+4*flow,x1=b.cx,y1=cupY+2,wob=Math.sin(t*.021)*1.6;
+    f.globalCompositeOperation="lighter"; K.glow(f,x1,y1,24,"255,140,60",.55*flow); K.glow(f,px,py,18,"255,160,80",.4*flow); f.globalCompositeOperation="source-over";
+    f.strokeStyle=`rgb(255,${150+20*Math.sin(t*.017)|0},60)`; f.lineWidth=w; f.lineCap="round"; f.beginPath(); f.moveTo(px+1,py+1); f.quadraticCurveTo(px-2+wob,(py+y1)/2,x1,y1); f.stroke();
+    f.strokeStyle="rgba(255,236,190,.85)"; f.lineWidth=Math.max(1,w*.35); f.stroke(); }
+  f.translate(px,py); f.rotate(a); f.lineCap="round";
+  f.strokeStyle="#2e2724"; f.lineWidth=Math.max(3,s*.15); f.beginPath(); f.moveTo(s*1.9,0); f.lineTo(s*3.3,-s*.05); f.stroke();
+  f.strokeStyle="#6f5032"; f.lineWidth=Math.max(6,s*.3); f.beginPath(); f.moveTo(s*2.8,-s*.03); f.lineTo(s*3.5,-s*.06); f.stroke();
+  f.fillStyle=K.shade(f,0,0,0,s,["#4a403c","#1f1a19"]); f.beginPath(); f.moveTo(0,0); f.arc(s,0,s,Math.PI,0,true); f.closePath(); f.fill();
+  const c=Math.max(.15,1-level*.85); f.globalCompositeOperation="lighter"; K.glow(f,s,0,s*1.5,"255,130,50",.35*c); f.globalCompositeOperation="source-over";
+  f.fillStyle=`rgba(255,${150+18*Math.sin(t*.013)|0},60,${.6+.4*c})`; f.beginPath(); f.ellipse(s,s*.06,s*.9,s*.16,0,0,PI2); f.fill();
+  f.strokeStyle="#6a5d55"; f.lineWidth=2; f.beginPath(); f.moveTo(0,0); f.lineTo(s*2,0); f.stroke();
+  f.restore(); }
+
+/* ── 粒・かけら・土 ── */
+function dust(x,y,n,o={}){ for(let k=0;k<n;k++){ const a=Math.random()*PI2,v=(o.v||60)*(.3+Math.random());
+    motes.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-(o.up||40),g:o.g??400,l:(o.l||.9)*(.6+Math.random()*.6),r:o.r||(.8+Math.random()*1.8),c:o.c||"150,126,100",a:o.a||.9}); }
+  if(motes.length>220)motes.splice(0,motes.length-220); }
+function flyMotes(f,dt){ for(let k=motes.length-1;k>=0;k--){ const p=motes[k]; p.vy+=p.g*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.l-=dt;
+    if(p.l<=0||p.y>K.H+10){motes.splice(k,1);continue;}
+    f.fillStyle=`rgba(${p.c},${Math.min(1,p.l)*p.a})`; f.beginPath(); f.arc(p.x,p.y,p.r,0,PI2); f.fill(); } }
+function makeShards(b){ const C=4,R=5,P=[];
+  for(let r=0;r<=R;r++){ P.push([]); for(let c=0;c<=C;c++){ const jx=c>0&&c<C?(Math.random()-.5)*b.w/C*.5:0,jy=r>0&&r<R?(Math.random()-.5)*b.h/R*.5:0; P[r].push([b.x0+b.w*c/C+jx,b.y0+b.h*r/R+jy]); } }
+  const cy=(b.y0+b.y1)/2;
+  for(let r=0;r<R;r++)for(let c=0;c<C;c++){ const q=[P[r][c],P[r][c+1],P[r+1][c+1],P[r+1][c]],x=q.reduce((s,p)=>s+p[0],0)/4,y=q.reduce((s,p)=>s+p[1],0)/4,dx=x-b.cx,dy=y-cy,d=Math.hypot(dx,dy)||1;
+    shards.push({x,y,pts:q.map(p=>[p[0]-x,p[1]-y]),vx:dx/d*(80+Math.random()*120)+(Math.random()-.5)*40,vy:dy/d*60-120-Math.random()*160,vr:(Math.random()-.5)*5,rot:0,
+      l:2.4+Math.random()*.9,c:["#6f5a47","#7d664f","#5e4c3d"][(r+c)%3],rest:false,fl:K.ground+6+Math.random()*Math.min(40,K.H*.06)}); } }
+function flyShards(f,dt){ for(let k=shards.length-1;k>=0;k--){ const s=shards[k]; s.l-=dt; if(s.l<=0){shards.splice(k,1);continue;}
+    if(!s.rest){ s.vy+=900*dt; s.x+=s.vx*dt; s.y+=s.vy*dt; s.rot+=s.vr*dt;
+      if(s.y>s.fl&&s.vy>0){ s.y=s.fl; s.vy*=-.25; s.vx*=.55; s.vr*=.5; if(s.vy>-40)s.rest=true; } }
+    f.save(); f.globalAlpha=Math.min(1,s.l/.8); f.translate(s.x,s.y); f.rotate(s.rot); f.fillStyle=s.c; f.beginPath();
+    for(const p of s.pts)f.lineTo(p[0],p[1]); f.closePath(); f.fill(); f.strokeStyle="rgba(30,20,12,.55)"; f.lineWidth=1; f.stroke(); f.restore(); } }
+function makeDirt(){ dirt.length=0; for(let k=0;k<13;k++)dirt.push({a:.45+Math.random()*2.25,y:.04+Math.random()*.82,r:.5+Math.random()*1.3,on:true,c:k%2?"rgba(96,74,54,.95)":"rgba(122,98,72,.9)"}); }
+function drawDirt(f){ if(phase!=="bell"||!K.show.bell)return; const g=K.geo,sz=g.scale*.016;
+  for(const d of dirt){ if(!d.on)continue; const h=d.y*g.h,R=K.radius(h),p=K.proj(R*Math.cos(d.a),h,R*Math.sin(d.a)),w=d.r*sz*(.45+.55*Math.sin(d.a));
+    d.sx=p[0]; d.sy=p[1]; f.fillStyle=d.c; f.beginPath(); f.ellipse(p[0],p[1],w,d.r*sz*.75,0,0,PI2); f.fill();
+    f.beginPath(); f.ellipse(p[0]+w*.6,p[1]+d.r*sz*.35,w*.55,d.r*sz*.4,0,0,PI2); f.fill(); } }
+const dirtLeft=()=>dirt.reduce((n,d)=>n+(d.on?1:0),0);
+function knock(p){ let fell=0; const drop=d=>{ d.on=false; fell++; dust(d.sx,d.sy,4,{v:30,up:-10,g:700,l:1.2,c:"110,86,62",r:1.5+d.r}); };
+  for(const d of dirt)if(d.on&&d.sx!==undefined&&Math.random()<p)drop(d);
+  if(!fell){ const d=dirt.find(d=>d.on&&d.sx!==undefined); if(d)drop(d); } }
+function mkCrack(x,y,b,k){ const lines=[],n=3+(Math.random()*2|0),a0=Math.random()*PI2;
+  for(let q=0;q<n;q++){ let a=a0+q/n*PI2+(Math.random()-.5)*.6,px=x,py=y; const ln=[[(px-b.x0)/b.w,(py-b.y0)/b.h]],segs=4+k*2+(Math.random()*3|0);
+    for(let s=0;s<segs;s++){ a+=(Math.random()-.5)*.9; const L=6+Math.random()*11; px+=Math.cos(a)*L; py+=Math.sin(a)*L; ln.push([(px-b.x0)/b.w,(py-b.y0)/b.h]); }
+    lines.push(ln); }
+  return {t:K.t,lines}; }
+
+/* ── 音の輪: 鐘のうしろを通る半分は、鐘にかくす。
+   その回の絵が全部そろったあとで、鐘の形の中の、輪の高さから奥の側を、端まで消す
+   （輪が広がって大きくなっても、奥の線が鐘の胴に残らないように）。そのあと土やかけらを描き直す ── */
+function hideBack(f,T){ const g=K.geo; if(!g||!K.show.bell||phase!=="bell")return;
+  for(let k=rings.length-1;k>=0;k--)if(K.t-rings[k].t>5000)rings.splice(k,1);
+  if(!rings.length)return;
+  f.save(); f.setTransform(T);
+  f.beginPath();
+  for(let k=0;k<=24;k++){ const hh=g.h*k/24,p=K.proj(-K.radius(hh),hh,0); if(k)f.lineTo(p[0],p[1]); else f.moveTo(p[0],p[1]); }
+  for(let k=24;k>=0;k--){ const hh=g.h*k/24,p=K.proj(K.radius(hh),hh,0); f.lineTo(p[0],p[1]); }
+  f.closePath(); f.clip();
+  f.beginPath();
+  for(const r of rings){ const h=K.clamp(r.h,0,g.h*.98),R=K.radius(h),a=K.proj(-R*3,h,0),c=K.proj(R*3,h,0),yb=K.proj(0,h,-R)[1],yf=K.proj(0,h,R)[1],s=yb<yf?-1:1,e=s<0?-60:K.H+60;
+    f.moveTo(a[0],a[1]+s); f.lineTo(c[0],c[1]+s); f.lineTo(c[0],e); f.lineTo(a[0],e); f.closePath(); }
+  f.clip();
+  f.beginPath(); f.rect(-50,-50,K.W+100,K.H+100);
+  const w=g.weight;
+  if(w){ const x=w.x??w[0],y=w.y??w[1],rr=Math.max(16,g.scale*.1); if(isFinite(x)&&isFinite(y)){ f.moveTo(x+rr,y); f.arc(x,y,rr,0,PI2); } }
+  f.globalCompositeOperation="destination-out"; f.fillStyle="#000"; f.fill("evenodd");
+  f.globalCompositeOperation="source-over";
+  flyShards(f,0); drawDirt(f); flyMotes(f,0);
+  f.restore(); }
+
+/* ── 流れ ── */
+function full(){ level=1; phase="cool"; cool=0; press=false; hissOff(); ++turn; K.say("型の中が、満ちました。<br>冷めるまで、待ちます。"); }
+function tap(x,y){ if(phase!=="crack")return; const b=box(); taps++; shake=1; thud(taps); cracks.push(mkCrack(x,y,b,taps)); dust(x,y,7,{v:70,up:60,g:500,l:.8});
+  if(taps>=3){ phase="breaking"; ++turn; K.wait(170).then(breakOpen); return; }
+  ++turn; sayL(taps===1?"ひびが入りました。<br>型を、あと2回たたきます。":"ひびが広がりました。<br>型を、あと1回たたきます。"); }
+function breakOpen(){ const b=box(); phase="bell"; K.look.fill=1; K.show.bell=true; K.log.on=true; K.log.call=true;
+  makeShards(b); makeDirt(); dust(b.cx,(b.y0+b.y1)/2,34,{v:150,up:30,g:-20,l:1.4,c:"170,150,128",a:.5,r:2.5}); thud(4);
+  ++turn; sayL("あなたの鐘が、出てきました。<br>丸太を引いて、撞いてみます。"); }
+
+/* ── 指 ── */
+const pourH={ hit:()=>phase==="pour"&&!K.still,
+  down(){ press=true; reach=0; nudged=false; hissOn(); if(!poured){ poured=true; ++turn; K.say("溶けた青銅は、朱色です。<br>1200度ほどになります。"); } },
+  move(x,y,dx,dy){ reach=Math.hypot(dx,dy); },
+  up(){ press=false; lastRel=K.t; } };
+const crackH={ hit(x,y){ if(K.still)return false; if(phase==="cool")return true; if(phase!=="crack")return false; const b=box(); return x>b.x0-24&&x<b.x1+24&&y>b.y0-30&&y<b.y1+10; },
+  down(x,y){ if(phase==="cool"){ const L=ladle(); dust(L.b.cx,L.cupY-4,5,{v:20,up:40,g:-30,l:1.2,c:"225,225,235",a:.35,r:3}); return; } tap(x,y); } };
+K.touch(pourH); K.touch(crackH);
+
+/* ── 毎コマ ── */
+K.on("frame",dt=>{
+  if(phase==="pour"){
+    if(keepPour){ tilt=1; flow=1; }
+    else{ const want=press?K.clamp(.45+reach/110,.45,1):0; tilt+=(want-tilt)*Math.min(1,dt*7); flow=K.clamp((tilt-.25)/.2,0,1);
+      level=Math.min(1,level+flow*(.07+.2*tilt)*dt*fast);
+      if(flow>.3&&Math.random()<flow*dt*14){ const L=ladle(); dust(L.b.cx,L.cupY,1,{v:80,up:90,g:300,l:.5,c:"255,190,90",r:1.3}); }
+      if(level>=.55&&!midSaid){ midSaid=true; ++turn; K.say("2つの型のすきまに、<br>溶けた青銅を流します。"); }
+      if(level>=1)full();
+      else if(poured&&!press&&!nudged&&K.t-lastRel>1400){ nudged=true; ++turn; K.say("もう少しです。<br>指で押して、流しこみます。"); } } }
+  else{ tilt+=(0-tilt)*Math.min(1,dt*6); flow=0; ladleA=Math.max(0,ladleA-dt*1.1); }
+  if(phase==="cool"){ cool=Math.min(1,cool+dt/5.5*fast);
+    if(cool>.38&&!waitSaid){ waitSaid=true; ++turn; K.say("次の日や、2日後に<br>型をはずすそうです。"); }
+    if(cool>=1){ phase="crack"; ++turn; sayL("冷めました。<br>型を、指でたたいて割ります。"); } }
+  shake*=Math.exp(-dt*12);
+  hissTo(phase==="pour"&&!keepPour?flow*.8:0);
+  K.state.phase=phase; K.state.level=+level.toFixed(2); K.state.taps=taps; K.state.dirt=dirtLeft(); });
+
+/* ── 絵: 型（鐘のうしろの層。鐘はまだ見せない） ── */
+K.on("behind",(m,dt,t)=>{ if(phase==="bell")return; if(!inner)makeInner();
+  const b=box(),g=K.geo,temp=phase==="pour"?1:1-cool,hot=metal(temp,t),lit=phase==="pour"&&flow>.05||level>=1;
+  m.save(); m.translate(Math.sin(t*.09)*shake*3,0);
+  if(level>0&&temp>.02)K.glow(m,b.cx,(b.y0+b.y1)/2,b.w*.95,"255,96,36",.3*temp*Math.min(1,level*3));
+  m.fillStyle="#54453a"; m.beginPath(); m.moveTo(b.cx-15,b.y0-13); m.lineTo(b.cx+15,b.y0-13); m.lineTo(b.cx+8,b.y0+3); m.lineTo(b.cx-8,b.y0+3); m.closePath(); m.fill();
+  m.fillStyle=lit?hot:"#1a100c"; m.beginPath(); m.ellipse(b.cx,b.y0-13,12,3.2,0,0,PI2); m.fill();
+  moldPath(m,b); m.fillStyle=K.shade(m,b.x0,0,b.x1,0,["#7c6650",[.45,"#5f4e3e"],[1,"#3a2f27"]]); m.fill();
+  m.save(); moldPath(m,b); m.clip();
+  m.fillStyle=K.shade(m,0,b.y0,0,b.y1,["rgba(255,236,210,.10)",[.5,"rgba(0,0,0,0)"],[1,"rgba(0,0,0,.28)"]]); m.fillRect(b.x0,b.y0,b.w,b.h);
+  for(const s of SPECK){ m.fillStyle=s.lt?`rgba(255,230,200,${s.a})`:`rgba(28,18,10,${s.a*1.6})`; m.fillRect(b.x0+s.u*b.w,b.y0+s.v*b.h,s.r,s.r); }
+  corePath(m,b); m.fillStyle="#6a5443"; m.fill(); m.strokeStyle="rgba(30,20,12,.35)"; m.lineWidth=1; m.stroke();
+  m.fillStyle=lit?hot:"#1a100c"; m.fillRect(b.cx-3,b.y0-2,6,g.crown-b.y0+4);
+  K.section(m,{fill:"#1a100c",stroke:"rgba(255,200,150,.22)"});
+  /* 青銅の通り道: 湯口 → 上の溝 → 左右の溝を流れ落ちる → 下から満ちる */
+  if(level>0||lit){ const hT=g.h*.86,yT=K.proj(0,hT)[1];
+    m.save(); m.beginPath(); m.rect(b.x0-4,b.y0-4,b.w+8,yT-b.y0+4); m.clip(); K.section(m,{fill:hot}); m.restore();
+    const hL=level*g.h;
+    if(phase==="pour"&&level<1&&flow>.05&&hL<hT){ m.save(); m.lineCap="round"; m.lineJoin="round";
+      for(const s of[-1,1]){ m.beginPath();
+        for(let q=0;q<=12;q++){ const hh=hT-(hT-hL)*q/12,p=K.proj(s*K.radius(hh)*.96,hh); if(q)m.lineTo(p[0],p[1]); else m.moveTo(p[0],p[1]); }
+        m.setLineDash([]); m.strokeStyle=`rgba(255,120,40,${.55*flow})`; m.lineWidth=3; m.stroke();
+        m.setLineDash([6,7]); m.lineDashOffset=-t*.08; m.strokeStyle=`rgba(255,215,140,${.9*flow})`; m.lineWidth=2; m.stroke(); }
+      m.restore(); } }
+  if(level>0){ const h=level*g.h,ly=K.proj(0,h)[1];
+    m.save(); m.beginPath(); m.rect(b.x0-4,ly,b.w+8,b.y1-ly+4); m.clip(); K.section(m,{fill:hot}); m.restore();
+    if(level<1&&phase==="pour"){ const R=K.radius(h); m.globalCompositeOperation="lighter";
+      for(const s of[-1,1]){ const p=K.proj(s*R*.96,h); K.glow(m,p[0],ly,10+8*flow,"255,190,110",.35+.5*flow); }
+      m.globalCompositeOperation="source-over"; } }
+  m.strokeStyle="rgba(24,15,10,.9)"; m.lineWidth=1.7; m.lineJoin="round";
+  for(const cr of cracks){ const k=Math.min(1,(K.t-cr.t)/200);
+    for(const ln of cr.lines){ const n=Math.max(2,Math.ceil(ln.length*k)); m.beginPath(); for(let q=0;q<n&&q<ln.length;q++)m.lineTo(b.x0+ln[q][0]*b.w,b.y0+ln[q][1]*b.h); m.stroke(); } }
+  m.restore(); m.restore(); });
+
+/* ── 絵: 手前 ── */
+function steam(f,t){ const b=box(),a=1-cool; for(let k=0;k<4;k++){ const c=(t/2200+k/4)%1,x=b.cx+Math.sin(c*5+k)*6,y=b.y0-14-c*50; K.glow(f,x,y,8+c*14,"220,222,235",.16*a*Math.sin(c*Math.PI)); } }
+function hints(f,t){ const e=t/1000;
+  if(phase==="pour"&&!press&&level<1&&(!poured&&e>.6||poured&&K.t-lastRel>1400)){ const {s,px,py}=ladle(),c=e/1.6%1,d=K.ease(c<.5?c*2:2-c*2);
+    K.finger(px+s*3.1,py-6+d*8,c<.1?c*10:c>.9?(1-c)*10:1); }
+  if(phase==="crack"){ const b=box(),c=e/1.1%1,x=b.cx+[-.18,.2,0][Math.min(taps,2)]*b.w,y=b.y0+b.h*(.42+.12*(taps%2)),up=10*Math.abs(Math.cos(c*Math.PI)),rc=(c+.5)%1;
+    f.save(); f.strokeStyle=`rgba(255,226,180,${.75*(1-rc)})`; f.lineWidth=2; f.beginPath(); f.arc(x,y,10+rc*24,0,PI2); f.stroke();
+    for(let k=0;k<3;k++){ f.beginPath(); f.arc(b.cx+(k-1)*18,b.y1+16,5,0,PI2); if(k<taps){f.fillStyle="rgba(255,226,180,.9)";f.fill();} f.strokeStyle="rgba(255,226,180,.8)"; f.lineWidth=1.5; f.stroke(); }
+    f.restore(); K.finger(x,y-up,1); } }
+K.on("front",(f,dt,t)=>{ if(phase!=="bell")drawLadle(f,t); if(phase==="cool")steam(f,t);
+  flyShards(f,dt); drawDirt(f); flyMotes(f,dt);
+  if(phase==="bell"&&rings.length&&!K.still){ const T=f.getTransform(); queueMicrotask(()=>hideBack(f,T)); }
+  if(K.still)return; hints(f,t); });
+
+/* ── はじめて撞いたとき ── */
+K.on("strike",(p,o)=>{ const y=o&&typeof o.y==="number"?o.y:(K.log.hold??.3);
+  rings.push({h:y<=1.001?y*K.geo.h:y,t:K.t}); if(rings.length>4)rings.shift();
+  ++turn; knock(firstHit?.4:.5);
+  if(firstHit){ firstHit=false; K.keep({cast:1}); K.end();
+    say5("はじめての音が、鳴りました。",150);
+    say5("土がついたまま、<br>ためし撞きをするそうです。",2900);
+    say5("型は1回でこわすので、<br>同じ鐘は2つとできません。",6000);
+    say5("これが、あなたの鐘です。<br>"+HOOK,9200); return; }
+  say5((dirtLeft()?"土が、落ちていきます。":"これが、あなたの鐘です。")+"<br>"+HOOK,150); });
+K.on("shape",()=>{ inner=null; });
+
+/* ── 始める ── */
+if(!["kin","kuro","aosabi"].some(k=>K.has(k))){ K.look.sabi=.15; K.look.base=[.34,.215,.15]; } // 色の注文が無ければ、さびの少ない、できたての色
+K.look.fill=0; K.log.on=false; K.log.hint=true;
+K.start({data:DATA,say:(K.news||"きょうは、鐘を鋳ます。")+"<br>指で押して、青銅を流しこむ。"});
+
+window.__poster=()=>{ for(const e of lifted){e.style.opacity="";e.style.transition="";e.style.textShadow="";} lifted.length=0;
+  phase="pour"; keepPour=true; level=.6; tilt=flow=1; ladleA=1; press=false; cracks.length=shards.length=motes.length=dirt.length=rings.length=0;
+  K.look.fill=0; K.log.on=false; K.show.bell=false; K.poster(); };
+window.__bot=async()=>{ fast=4; await K.wait(200);
+  pourH.down(); pourH.move(0,0,0,90);
+  for(let k=0;k<60&&phase==="pour";k++)await K.wait(100);
+  pourH.up();
+  for(let k=0;k<60&&phase==="cool";k++)await K.wait(100);
+  await K.wait(700); // 「型を、たたいて割ります」を読める間
+  for(const [u,v] of[[.3,.45],[.7,.35],[.5,.7]]){ if(phase!=="crack")break; const b=box(); tap(b.x0+b.w*u,b.y0+b.h*v); await K.wait(650); }
+  for(let k=0;k<20&&phase!=="bell";k++)await K.wait(50);
+  await K.wait(300); await K.swing(.75); fast=1;
+  for(let k=0;k<20&&!K.ended;k++)await K.wait(100); };
+</script></body></html>
