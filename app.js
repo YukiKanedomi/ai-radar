@@ -14,15 +14,18 @@ const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 const SEG = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
 function ph(t) {
   if (!SEG) return esc(t);
-  const out = []; let cur = "";
+  const out = []; let cur = "", brk = 0; // brk=長くなりすぎたときに切ってよい所（「スマホで｜やればいい」を」）
+  const push = () => { if (cur.length > 8 && brk > 1 && cur.length - brk > 2) out.push(cur.slice(0, brk), cur.slice(brk)); else out.push(cur); cur = ""; brk = 0; };
   for (const { segment: w } of SEG.segment(t || "")) {
     const stay = !cur || /^\s+$/.test(w) || /^[ぁ-んー]+$/.test(w) || /^[、。」』）！？・,.)]+$/.test(w) || /[「『（(]$/.test(cur)
       || (/[A-Za-z0-9.]$/.test(cur) && /^[A-Za-z0-9.,%]/.test(w)) || (/[万億第約]$/.test(cur) && /^\d/.test(w)) || (/[一-龠ァ-ヶー0-9]$/.test(cur) && /^[一-龠ァ-ヶー]/.test(w));
-    if (!stay) { out.push(cur); cur = ""; }
+    if (!stay) push();
+    if (/^[ぁ-ん]{2,}$/.test(w) && !/^(から|まで|など|だけ|より|ので|のに|けど|ました|ます|です|でし|まし|たら|ない|なかっ|なく|られ|させ|って|という)$/.test(w)) brk = cur.length;
     cur += w;
   }
-  out.push(cur);
-  return out.map((p) => `<span class="ph">${esc(p.trimEnd())}</span>${/\s$/.test(p) ? " " : ""}`).join("<wbr>");
+  push();
+  // 1行に入らない長さの文節は、ふつうに折る（箱のままだと、はみ出た1字だけの行ができる）
+  return out.map((p) => `<span${p.trimEnd().length > 9 ? "" : ' class="ph"'}>${esc(p.trimEnd())}</span>${/\s$/.test(p) ? " " : ""}`).join("<wbr>");
 }
 
 /* ══ 本文の書式（2026-11-23）: 改行=段落、行頭「## 」=小見出し、**太字**、==マーカー==。古い号は印が無いので1段落のまま出る ══ */

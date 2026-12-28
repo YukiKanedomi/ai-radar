@@ -63,7 +63,7 @@ footer{margin-top:24px;font-size:var(--fs-meta);line-height:1.6;color:var(--sub)
 .top{display:grid;grid-template-columns:27% 1fr;gap:12px;align-items:center;}
 .pic{display:block;aspect-ratio:1;max-width:150px;border-radius:10px;overflow:hidden;} .pic img{display:block;width:100%;height:100%;object-fit:cover;} .night .pic,.night .fig a,.night .vsrc img{filter:brightness(.86);}
 .kick,.tag{display:block;font-size:var(--fs-meta);line-height:1.45;font-weight:700;color:var(--sub);}
-.lhead{font-size:calc(var(--fs)*1.34);line-height:1.36;margin:2px 0 0;color:var(--head);line-break:strict;overflow-wrap:anywhere;} .lhead.long{font-size:calc(var(--fs)*1.14);line-height:1.42;}
+.lhead{font-size:calc(var(--fs)*1.34);text-wrap:pretty;line-height:1.36;margin:2px 0 0;color:var(--head);line-break:strict;overflow-wrap:anywhere;} .lhead.long{font-size:calc(var(--fs)*1.14);line-height:1.42;}
 .ldek{margin:8px 0 0;padding-bottom:10px;border-bottom:2px solid var(--line);font-size:calc(var(--fs)*.94);line-height:1.62;font-weight:700;line-break:strict;}
 .vsrc{display:flex;gap:12px;align-items:center;margin-top:10px;font-size:var(--fs-meta);line-height:1.5;color:var(--sub);} .vsrc img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r-s);flex:none;}
 .prose{padding-top:10px;} .prose + .prose{padding-top:0;}
@@ -84,7 +84,7 @@ code{font:.92em/1.5 ui-monospace,Menlo,monospace;background:var(--tint);padding:
 .t-row{display:grid;grid-template-columns:62px 1fr;gap:13px;align-items:start;width:100%;padding:9px 2px;border:0;border-top:1px solid var(--line);background:none;text-align:left;} .t-row:first-child{border-top:0;}
 .t-row:active,.next:active{opacity:.7;}
 .t-row .cas::after{content:"";position:absolute;inset:6% 4% 0;z-index:-1;border-radius:8px;box-shadow:0 4px 7px var(--shade);}
-.t-row .body{display:block;} .t-row h3{font-size:var(--fs);line-height:1.42;line-break:strict;overflow-wrap:anywhere;}
+.t-row .body{display:block;} .t-row h3{font-size:var(--fs);text-wrap:pretty;line-height:1.42;line-break:strict;overflow-wrap:anywhere;}
 .t-row .dek{display:block;margin-top:2px;font-size:calc(var(--fs)*.86);line-height:1.55;color:var(--sub);}
 .t-row .dek.others{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;} /* 古い号は題が長いので4行まで */
 .t-row.on .cas>*{visibility:hidden;} .t-row.on .cas{filter:none;} .t-row.on .cas::after{inset:3% 3% 5%;z-index:0;background:#0000000f;box-shadow:inset 0 2px 5px var(--shade);} .t-row.on .tag::after{content:" · いま差さっています";}
