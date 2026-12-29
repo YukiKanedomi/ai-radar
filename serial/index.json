@@ -138,6 +138,35 @@
             "kuro",
             "aosabi"
           ]
+        },
+        {
+          "n": 6,
+          "date": "2026-12-30",
+          "say": "けさは、鐘から雪の道を歩いてはなれます。遠くへ行くほど、音は遅れて、まるくとどきます。",
+          "next": "あす23時45分から、除夜の鐘です。",
+          "ask": "次の作品は、どれにしますか。",
+          "orders": [
+            {
+              "k": "tsugi1",
+              "t": "玉がとおる、紙の塔",
+              "img": "serial/next/karakuri.jpg"
+            },
+            {
+              "k": "tsugi2",
+              "t": "潮だまりに、指をひたす",
+              "img": "serial/next/shiodamari.jpg"
+            },
+            {
+              "k": "tsugi3",
+              "t": "冬の窓に、息をかける",
+              "img": "serial/next/shimomado.jpg"
+            }
+          ],
+          "takes": [
+            "machi",
+            "umi",
+            "yama"
+          ]
         }
       ]
     }

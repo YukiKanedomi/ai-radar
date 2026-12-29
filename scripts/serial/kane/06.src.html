@@ -1,0 +1,111 @@
+<!--say:けさは、鐘から雪の道を歩いてはなれます。遠くへ行くほど、音は遅れて、まるくとどきます。-->
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>大晦日までに、鐘をひとつ 第6回</title></head><body>
+<script>/*ENGINE*/</script>
+<script>
+const DATA=/*DATA*/null;
+/* 第6回: 鐘から歩いて、はなれる。
+   流れ: 丸太で撞く → 雪の道（下の線）を指で右へ歩く → 立ち止まると、丸太がひとりで撞く
+   → 光はすぐ見えるが、音は道を伝って進み（毎秒331m）、あなたの所に着いたときに鳴る
+   → 1キロより先で聞くと、高い音が空気に弱められて、まるくなる。そこで終わり。
+   遅れ（距離÷331秒）と、空気が弱める量（ISO 9613-1 の式）は計算。
+   音の小ささは、スマホで聞こえるように縮めてある。ローパスは、空気の弱め方を耳で分かりやすくするための足し。 */
+const HOOK="あす23時45分から、除夜の鐘です。";
+let u=0,tu=0,dist=10,drag=false,walked=false,planRing=false,uStruck=-1,stillT=0,turn=0,heard=0,fi=0,lastCr=0,lastStep=0,cbuf=null;
+const waves=[];
+const FACTS=["高い音ほど、空気に<br>弱められてしまいます。","遠くで聞こえる鐘は、<br>おもに「オシ」だそうです。","音は、1キロ先まで<br>3秒ほどかかります。","寒い夜は、音の進みが<br>少しおそくなります。","遠くまでとどく音を、<br>遠音（とおね）といいます。"];
+
+/* ── 空気が弱める量 dB/m（気温0度・湿度70%） ── */
+function air(f,tc=0,rh=70){
+  const T=tc+273.15,q=T/293.15,h=rh*10**(4.6151-6.8346*(273.16/T)**1.261);
+  const O=24+4.04e4*h*(.02+h)/(.391+h),N=q**-.5*(9+280*h*Math.exp(-4.17*(q**(-1/3)-1)));
+  return 8.686*f*f*(1.84e-11*q**.5+q**-2.5*(.01275*Math.exp(-2239.1/T)/(O+f*f/O)+.1068*Math.exp(-3352/T)/(N+f*f/N)));
+}
+const A15=air(1500)-air(157); // 高い音と低い音の、弱まり方の差
+function cutAt(d){ if(d<250)return 9000; let a=150,b=9000; for(let k=0;k<24;k++){const m=(a+b)/2; if(air(m)*d>6)b=m; else a=m;} return K.clamp(a,450,9000); }
+
+/* ── 道: 左が鐘のそば、右が2キロ先 ── */
+const dOf=x=>10+1990*x*x,uOf=d=>Math.sqrt(Math.max(0,d-10)/1990);
+function road(){ const ty=K.ground+(K.H-K.ground)*.56; return {ty,x0:34,x1:K.W-30,w:K.W-64}; }
+function grab(x){ const r=road(); tu=K.clamp((x-r.x0)/r.w,0,1); }
+
+/* ── 音: 撞いた音は、道を進んで、あなたの所に着いたときに鳴る ── */
+const play0=K.audio.play;
+K.audio.play=(modes,o={})=>{ if(!o.main)return play0(modes,o);
+  waves.push({t0:K.t,modes,o,heard:false,at:0,r:0,d:10}); if(waves.length>6)waves.shift(); };
+function hear(w){ const d=dist,l=w.modes.map(m=>({...m,a:m.a*10**(-air(m.f)*d/20)}));
+  play0(l,{...w.o,gain:w.o.gain*Math.pow(10/Math.max(10,d),.35),lowpass:Math.min(w.o.lowpass||6000,cutAt(d)),main:false});
+  w.d=d; heard++; arrive(d,(K.t-w.t0)/1000); }
+function crunch(){ const ac=K.audio.ctx; if(!ac||K.t-lastCr<85)return; lastCr=K.t;
+  try{ if(!cbuf){const sr=ac.sampleRate,n=sr*.08|0;cbuf=ac.createBuffer(1,n,sr);const d=cbuf.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(sr*.02))*(Math.random()<.3?1.6:.5);}
+    const s=ac.createBufferSource(),l=ac.createBiquadFilter(),g=ac.createGain();s.buffer=cbuf;s.playbackRate.value=.8+Math.random()*.4;
+    l.type="bandpass";l.frequency.value=1300+Math.random()*900;l.Q.value=.8;g.gain.value=.18;s.connect(l);l.connect(g);g.connect(ac.destination);s.start(); }catch(e){} }
+
+/* ── 言葉 ── */
+function later(me,ms,s){ K.wait(ms).then(()=>{ if(me===turn)K.say(s); }); }
+function arrive(d,s){ const me=++turn,a=s<.15?"そばでは、すぐにとどきます。":s.toFixed(1)+"秒おくれて、とどきました。";
+  K.log.call=d>200;
+  if(!K.ended){
+    if(d<1000){ K.say(a+"<br>"+(d<60?"雪の道を、右へ歩きます。":d<400?"遠くなるほど、小さくなります。":"1キロより先まで、歩きます。")); return; }
+    K.say(a+"<br>音が、まるくなりました。"); if(drag)return;
+    K.keep({far:Math.round(d)}); K.end();
+    later(me,3400,"先に、かん高い音が消えます。<br>のこるのは、まるい音です。");
+    later(me,7400,"ここで、聞くことにします。<br>"+HOOK); return; }
+  if(d<1000){ K.say(a+"<br>"+(d<60?"かん高い音も、聞こえます。":"もう少し、はなれてみます。")); later(me,4200,"好きな所で、聞けます。<br>"+HOOK); return; }
+  K.say(a+"<br>音が、まるくなりました。"); later(me,3200,FACTS[fi++%FACTS.length]); later(me,7000,"好きな所で、聞けます。<br>"+HOOK); }
+
+/* ── 指: 雪の道を歩く ── */
+K.touch({ hit(x,y){ if(K.still)return false; const r=road(); return Math.abs(y-r.ty)<30&&x>r.x0-28&&x<r.x1+28; },
+  down(x){ drag=true; grab(x); if(!walked){ walked=true; ++turn; K.say("遠くの鐘は、少し<br>遅れて聞こえます。"); } },
+  move(x){ grab(x); },
+  up(){ drag=false; planRing=Math.abs(tu-uStruck)>.01; } });
+K.on("strike",()=>{ uStruck=u; if(dist>200){ ++turn; K.say("撞くのが、見えました。<br>音は、まだとどきません。"); } });
+
+/* ── 毎コマ ── */
+K.on("frame",dt=>{
+  const v=K.clamp((tu-u)*6,-.7,.7)*dt; u=Math.abs(tu-u)<=Math.abs(v)+.0005?tu:u+v;
+  dist=dOf(u); K.zoom=K.mix(1,.13,Math.pow(u,.8));
+  if(drag||u!==tu)stillT=K.t;
+  const st=Math.floor(u*road().w/13); if(st!==lastStep){ lastStep=st; if(walked&&!K.still)crunch(); }
+  if(planRing&&!drag&&K.t-stillT>450){ planRing=false; K.swing(.7); } // 立ち止まると、丸太がひとりで撞く
+  for(let k=waves.length-1;k>=0;k--){ const w=waves[k]; w.r=331*(K.t-w.t0)/1000;
+    if(!w.heard&&w.r>=dist){ w.heard=true; w.at=K.t; hear(w); }
+    if(w.heard&&w.r>2100&&K.t-w.at>4000)waves.splice(k,1); }
+  K.state.dist=Math.round(dist); K.state.heard=heard; K.state.walk=+u.toFixed(3); });
+
+/* ── 絵: 音の形。高い音が弱まるほど、なめらかになる（弱まり方は計算） ── */
+function wig(f,cx,y,d,a){ if(a<=0)return; const h=10**(-A15*Math.max(0,d-10)/20),amp=K.clamp(13*Math.pow(10/Math.max(10,d),.22),4,13);
+  f.save(); f.globalAlpha=Math.min(1,a); f.strokeStyle="#FFE2B0"; f.lineWidth=1.7; f.lineJoin="round"; f.beginPath();
+  for(let k=0;k<=56;k++){ const s=Math.sin(Math.PI*k/56),v=Math.sin(k*.24)+h*(.5*Math.sin(k*1.45+.6)+.32*Math.sin(k*2.6+1.1)); f.lineTo(cx-28+k,y-v*amp*.62*s); }
+  f.stroke(); f.restore(); }
+K.on("front",(f,dt,t)=>{ if(K.still)return;
+  const r=road(),ty=r.ty,mx=r.x0+u*r.w,k1=r.x0+uOf(1000)*r.w;
+  f.save(); f.lineCap="round";
+  f.strokeStyle="rgba(20,28,52,.30)"; f.lineWidth=12; f.beginPath(); f.moveTo(r.x0,ty); f.lineTo(r.x1,ty); f.stroke();
+  f.strokeStyle="rgba(150,180,255,.22)"; f.beginPath(); f.moveTo(k1,ty); f.lineTo(r.x1,ty); f.stroke();
+  f.strokeStyle="rgba(255,236,205,.35)"; f.lineWidth=1.5; f.setLineDash([3,6]); f.beginPath(); f.moveTo(r.x0,ty); f.lineTo(r.x1,ty); f.stroke(); f.setLineDash([]);
+  f.fillStyle="rgba(237,231,218,.8)"; f.font="600 12px 'Hiragino Mincho ProN','Yu Mincho',serif"; f.textBaseline="middle";
+  f.textAlign="left"; f.fillText("鐘",r.x0-8,ty+29); f.textAlign="center"; f.fillText("1キロ",k1,ty+29); f.textAlign="right"; f.fillText("2キロ",r.x1+10,ty+29);
+  for(const x of[k1,r.x1])f.fillRect(x-.75,ty-8,1.5,16);
+  f.fillStyle="rgba(28,36,64,.5)"; const n=Math.floor((mx-r.x0)/13);
+  for(let k=1;k<n;k++){ f.beginPath(); f.ellipse(r.x0+k*13,ty+(k%2?3.5:-3.5),3.2,2,0,0,7); f.fill(); }
+  for(const w of waves){ const e=(K.t-w.t0)/1000; if(w.r>2050)continue; const x=r.x0+uOf(Math.min(w.r,2000))*r.w,a=(w.heard?.3:.8)*Math.max(0,1-e/9); if(a<.02)continue;
+    K.glow(f,x,ty,16,"255,214,150",a); f.fillStyle=`rgba(255,240,210,${a})`; f.beginPath(); f.arc(x,ty,2.5,0,7); f.fill(); }
+  for(const w of waves){ const e=(K.t-w.t0)/1000; if(e<3.5&&mx-r.x0>72)wig(f,r.x0+18,ty-34,10,1-e/3.5);
+    if(w.heard&&w.d>=60){ const q=(K.t-w.at)/1000; if(q<3.8)wig(f,K.clamp(mx,46,K.W-46),ty-34,w.d,1-q/3.8); }
+    if(w.heard){ const q=(K.t-w.at)/1000; if(q<1)K.glow(f,mx,ty,26+q*30,"255,214,150",.6*(1-q)); } }
+  if(!walked)K.glow(f,mx,ty,30+5*Math.sin(t*.005),"255,214,150",.35);
+  f.restore();
+  K.knob(mx,ty,1,0,drag);
+  if(!walked&&K.hits>0&&!drag){ const c=t/1700%1; K.finger(mx+c*60,ty,c<.15?c/.15:c>.8?(1-c)/.2:1); } });
+
+/* ── 始める ── */
+if(!["kin","kuro","aosabi"].some(k=>K.has(k))){ K.look.sabi=.15; K.look.base=[.34,.215,.15]; } // きのう型から出た、できたての色
+K.start({data:DATA,say:(K.news||"きょうは、鐘からはなれます。")+"<br>撞いて、雪の道を右へ歩く。"});
+
+window.__poster=()=>{ tu=u=.34; dist=dOf(u); K.zoom=K.mix(1,.13,Math.pow(u,.8)); waves.length=0; planRing=false; K.poster(); };
+window.__bot=async()=>{
+  await K.swing(.6); await K.wait(400);
+  walked=true; tu=u=uOf(1060); dist=dOf(u); uStruck=u; planRing=false;
+  await K.swing(.7);
+  for(let k=0;k<60&&!K.ended;k++)await K.wait(100); };
+</script></body></html>
