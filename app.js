@@ -33,7 +33,18 @@ const MARKS_FROM = "2026-11-23"; // これより前の号は印を解釈しな�
 const inlineMarks = (t, on = true) => !on ? esc(t) : esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/==(.+?)==/g, "<mark>$1</mark>");
 // 引用画像（2026-12-14）: 本文の「[図1]」だけの行に、その記事の figs[0] を出す。画像は写しを持たず、元の場所から読み込む
 // （referrer は送らない）。読めなければ枠ごと消える。出所を下に書き、押すと元記事が開く
-const FIG_LINE = /^\[図(\d)\]$/;
+const FIG_LINE = /^\[図(\d)\]$/, MIHON_LINE = /^\[見本(\d)\]$/;
+// お試しの見本（うちで作った物だけ。公開フォルダの tries/ に置く）。動画は画面に入ったら音なしで回り、押すと止まる・動く
+function mihonHtml(item, n) {
+  const m = (item.mihon || [])[n - 1];
+  if (!m || !/^tries\/[\w/.-]+$/.test(m.src || "")) return "";
+  const body = /\.mp4$/.test(m.src) ? `<video src="${esc(m.src)}" poster="${esc(m.poster || "")}" muted loop playsinline preload="metadata" tabindex="0" role="button" aria-label="${esc(m.cap || "")}。押すと止まる・動く"></video>` : `<img src="${esc(m.src)}" alt="${esc(m.cap || "")}" loading="lazy">`;
+  return `<figure class="fig mihon">${body}<figcaption>${m.name ? `<b>${esc(m.name)}</b>` : ""}${esc(m.cap || "")}</figcaption></figure>`;
+}
+const mihonSeen = "IntersectionObserver" in window ? new IntersectionObserver((es) => { for (const { target: v, isIntersecting: on } of es) { if (!document.contains(v)) mihonSeen.unobserve(v); else if (!on) v.pause(); else if (!v.dataset.off && !reduceMotion()) v.play().catch(() => {}); } }, { threshold: .4 }) : null;
+const watchMihon = (box) => box.querySelectorAll(".mihon video").forEach((v) => { mihonSeen?.observe(v);
+  const flip = () => { if (v.paused) { delete v.dataset.off; v.play().catch(() => {}); } else { v.dataset.off = 1; v.pause(); } };
+  v.onclick = flip; v.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } }; v.onplay = v.onpause = () => v.closest("figure").classList.toggle("paused", v.paused); v.onpause(); });
 function figHtml(item, n) {
   const f = (item.figs || [])[n - 1];
   if (!f || !/^https:\/\//.test(f.src || "")) return "";
@@ -43,11 +54,11 @@ function figHtml(item, n) {
 function rich(text, on = true, item = null) {
   if (!on) return `<p>${esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>")}</p>`; // 古い号はコードを ` で囲んでいる。この書体では ` が隣の字に重なる
   return String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => {
-    const fig = l.match(FIG_LINE);
-    return fig ? (item ? figHtml(item, Number(fig[1])) : "") : l.startsWith("## ") ? `<h4>${inlineMarks(l.slice(3))}</h4>` : `<p>${inlineMarks(l)}</p>`;
+    const fig = l.match(FIG_LINE), mi = l.match(MIHON_LINE);
+    return mi ? (item ? mihonHtml(item, Number(mi[1])) : "") : fig ? (item ? figHtml(item, Number(fig[1])) : "") : l.startsWith("## ") ? `<h4>${inlineMarks(l.slice(3))}</h4>` : `<p>${inlineMarks(l)}</p>`;
   }).join("");
 }
-const plain = (text) => String(text || "").replace(/^\[図\d\]$/gm, "").replace(/^## /gm, "").replace(/\*\*|==/g, "").replace(/\n+/g, " ");
+const plain = (text) => String(text || "").replace(/^\[(?:図|見本)\d\]$/gm, "").replace(/^## /gm, "").replace(/\*\*|==/g, "").replace(/\n+/g, " ");
 
 /* ══ 読んだ記録（2026-11-23）: 開いた(o)・末尾まで読んだ(e)・元記事を開いた(s) を端末に残す。
    合言葉（?me=… を一度開いた端末だけが持つ）と READS_URL の両方があるときだけ、集計の受け皿へも送る ══ */
@@ -168,6 +179,7 @@ addEventListener("popstate", (e) => { parseState(); if (render()) scrollTo(0, e.
 /* ══ 起動 ══ */
 async function boot() {
   try {
+    await loadTries();
     DATA = await getRecent();
     const serial = loadSerial(), pics = loadPics();
     try { WEEKLY = await (await fetch("data/weekly.json")).json(); } catch { WEEKLY = { weeks: [] }; }
@@ -189,13 +201,18 @@ async function boot() {
 const getJson = async (url) => { const r = await fetch(url, { cache: "no-cache" }); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
 // recent.json は公開時に作る（scripts/split.mjs）。手元で開くときは無いので全号を読む
 async function getRecent() {
-  try { const d = await getJson("data/recent.json"); FULL = false; return d; }
-  catch { const d = await getJson("data/issues.json"); FULL = true; return d; }
+  try { const d = await getJson("data/recent.json"); FULL = false; return withTries(d); }
+  catch { const d = await getJson("data/issues.json"); FULL = true; return withTries(d); }
 }
+/* ══ お試し（2027-01-01・本人「お試しもして配信で観れるといいかも」）: 見つけた道具や素材を、うちで実際に使って作り、出来を動画や絵で見せる。
+   号のデータ（毎朝のジョブが書く）とは分けて data/tries.json に置き、同じ日付の号のカセットとして差し込む。見本は tries/<日付>/。作る側は scripts/tameshi/ ══ */
+let TRIES = [];
+function withTries(d) { for (const i of d.issues) i.tries = TRIES.filter((t) => t.date === i.date); return d; }
+async function loadTries() { try { TRIES = (await getJson("data/tries.json")).tries || []; if (DATA) withTries(DATA); } catch {} }
 const needsFull = () => !FULL && (state.view === "explore" || state.view === "review" || (!!state.date && !issueByDate(state.date)));
 let fullWait = null;
 function loadFull() {
-  return fullWait ||= getJson("data/issues.json").then((d) => { DATA = { ...d, status: DATA.status }; FULL = true; flushReads(); render(); })
+  return fullWait ||= getJson("data/issues.json").then((d) => { DATA = { ...withTries(d), status: DATA.status }; FULL = true; flushReads(); render(); })
     .catch(() => { $("#main").innerHTML = `<div class="t-state"><p>過去の号を読み込めませんでした。</p><button class="btn main" onclick="render()">再試行</button></div>`; })
     .finally(() => { fullWait = null; });
 }
@@ -206,12 +223,12 @@ async function checkNew() {
   if (!DATA || document.hidden || Date.now() - lastCheck < 60000) return;
   lastCheck = Date.now();
   try {
-    const d = await getJson("data/recent.json"), was = JSON.stringify(SERIAL);
-    const drawn = JSON.stringify(PICS); await Promise.all([loadSerial(), loadPics()]); // 連載と絵は号より15分ほどあとに届くので、号が同じでも見に行く
+    const d = withTries(await getJson("data/recent.json")), was = JSON.stringify(SERIAL), tried = TRIES.length;
+    const drawn = JSON.stringify(PICS); await Promise.all([loadSerial(), loadPics(), loadTries()]); withTries(d); // 連載と絵は号より15分ほどあとに届くので、号が同じでも見に行く
     if (d.meta.currentIssue === DATA.meta.currentIssue) {
       const box = $("#serial-box");
       if (JSON.stringify(SERIAL) !== was && box) box.innerHTML = safeCard();
-      if (state.view === "today" && (JSON.stringify(SERIAL) !== was || JSON.stringify(PICS) !== drawn)) repaint();
+      if (state.view === "today" && (JSON.stringify(SERIAL) !== was || JSON.stringify(PICS) !== drawn || TRIES.length !== tried)) repaint();
       return;
     }
     fresh = d;
@@ -235,14 +252,14 @@ const mdW = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}（${"日月火水木金
 function findItem(date, id) {
   const issue = issueByDate(date);
   if (!issue) return null;
-  for (const [type, list] of [["deep", issue.deep], ["log", issue.log], ["video", issue.videos || []]]) {
+  for (const [type, list] of [["deep", issue.deep], ["log", issue.log], ["video", issue.videos || []], ["try", issue.tries || []]]) {
     const item = list.find((x) => x.id === id);
     if (item) return { issue, item, type, color: colorOf(issue, item) };
   }
   return null;
 }
 // 記事の色: 号の中の並び順で3色を回す（一覧の小さな絵と、開いた記事の色が同じになる）
-const colorOf = (issue, item) => DEEP_C[Math.max(0, [...issue.deep, ...issue.log, ...(issue.videos || [])].indexOf(item)) % 3];
+const colorOf = (issue, item) => DEEP_C[Math.max(0, allOf(issue).indexOf(item)) % 3];
 
 /* ══ 描画 ══ */
 let mainKey = null; // いま出している一覧の中身。記事を開閉しただけなら一覧は作り直さない（画像の読み直し・位置のずれ・書きかけの文の消失を防ぐ）
@@ -274,7 +291,7 @@ function render() { // 返り値: 一覧を作り直したか
     setHeadSub(`第${issue.no}号 · ${mdW(issue.date)}`);
     m.innerHTML = `<div class="chips"><button class="btn" onclick="goBack()">もどる</button></div>` + issueView(issue);
   } else if (state.view === "explore") {
-    const total = DATA.issues.reduce((n, i) => n + i.deep.length + i.log.length + (i.videos || []).length, 0);
+    const total = DATA.issues.reduce((n, i) => n + allOf(i).length, 0);
     setHeadSub(`全${DATA.issues.length}号 · ${total}本`);
     m.innerHTML = exploreView();
     const inp = $("#search-in");
@@ -355,8 +372,8 @@ async function loadPics() { try { PICS = await getJson("pics/index.json"); } cat
 const GENRE_PIC = { "Claude Code・エージェント技法": "code", "自動化パイプライン": "auto", "画像・動画生成": "image", "AI×ハードウェア・3Dプリント": "hard",
   "AI×家庭・生活": "home", "ゲーム・創作・個人開発": "game", "AI×仕事の現場": "work", "新ツール・新サービス": "tool" };
 const genrePic = (x) => `<img src="pics/genre/${GENRE_PIC[x.genre] || "tool"}.webp" alt="" loading="lazy">`;
-const allOf = (issue) => [...issue.deep, ...issue.log, ...(issue.videos || [])];
-const picOf = (issue, x) => (PICS[issue.date] || []).includes(x.id) ? `<img src="pics/${esc(issue.date)}/${esc(x.id)}.webp" alt="">` : "";
+const allOf = (issue) => [...issue.deep, ...issue.log, ...(issue.videos || []), ...(issue.tries || [])];
+const picOf = (issue, x) => x.pic ? `<img src="${esc(x.pic)}" alt="">` : (PICS[issue.date] || []).includes(x.id) ? `<img src="pics/${esc(issue.date)}/${esc(x.id)}.webp" alt="">` : "";
 const hasArt = (x) => x.art && !artProblem(x.art);
 const screenPic = (issue, x) => picOf(issue, x) || (hasArt(x) ? `<span class="art">${artFor(issue, x)}</span>` : genrePic(x));
 const labelPic = (issue, x) => picOf(issue, x) || (x.videoId ? `<img src="https://i.ytimg.com/vi/${esc(x.videoId)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">` : screenPic(issue, x));
@@ -388,10 +405,11 @@ function rowHtml(issue, x, { tag = "", dek = dekOf(x) } = {}) {
   return `<button class="t-row${readCls(issue.date, x.id)}" data-read="${esc(issue.date)}/${esc(x.id)}" onclick="openItem('${esc(issue.date)}','${esc(x.id)}',this)">
       ${casOf(issue, x)}<span class="body"><span class="tag">${tag}</span><h3>${ph(headOf(x))}</h3>${dek ? `<span class="dek">${esc(dek)}</span>` : ""}</span></button>`;
 }
-const kindOf = (issue, x) => issue.deep.includes(x) ? "深掘り" : issue.log.includes(x) ? "短信" : "映像";
+const kindOf = (issue, x) => issue.deep.includes(x) ? "深掘り" : issue.log.includes(x) ? "短信" : (issue.tries || []).includes(x) ? "お試し" : "映像";
 const secHtml = (title, note = "") => `<h2 class="sec">${title}${note ? `<span>${note}</span>` : ""}</h2>`;
 const casTag = (issue, x) => `${x.wild ? `<span class="wild">圏外</span> · ` : ""}${kindOf(issue, x)} · 約${minsOf(x)}分`;
-const listHtml = (issue, title) => secHtml(title, `${allOf(issue).length}本`) + `<div class="rows" id="cas-list">${allOf(issue).map((x) => rowHtml(issue, x, { tag: casTag(issue, x) })).join("")}</div>`;
+const shownOf = (issue) => { const l = leadOf(issue)?.item, t = issue.tries || []; return [...allOf(issue).filter((x) => x === l), ...t, ...allOf(issue).filter((x) => x !== l && !t.includes(x))]; }; // お試しは、今日の1本のすぐ次に並べる
+const listHtml = (issue, title) => secHtml(title, `${allOf(issue).length}本`) + `<div class="rows" id="cas-list">${shownOf(issue).map((x) => rowHtml(issue, x, { tag: casTag(issue, x) })).join("")}</div>`;
 // 号の末尾（後記・受信メモ・ひとこと）
 function issueTail(issue) {
   const after = issue.afterword || issue.outro; // データの鍵は outro（古い号の一部は afterword）
@@ -410,14 +428,14 @@ const machineHtml = () => `<div class="m" id="mc"><div class="slot" id="slot"></
     <div class="chin"><div class="keys"><button id="k-fs" aria-label="字の大きさを変える">字 大</button><button id="k-look" aria-label="明るさを変える">暗く</button></div>
     <button class="dial" id="dial" aria-label="つまみ。つぎのカセットへ"></button></div></div>`;
 const lcdHtml = (found, label) => {
-  const { issue, item } = found, list = allOf(issue), head = headOf(item), dek = dekOf(item), next = list[(list.indexOf(item) + 1) % list.length];
+  const { issue, item } = found, list = shownOf(issue), head = headOf(item), dek = dekOf(item), next = list[(list.indexOf(item) + 1) % list.length];
   return `<div class="top"><span class="pic ${found.color}">${screenPic(issue, item)}</span><div><div class="kick">${label}</div><h2 class="lhead${head.length > 30 ? " long" : ""}">${ph(head)}</h2></div></div>
     ${dek ? `<p class="ldek">${esc(dek)}</p>` : ""}${articleBody(found)}
     ${next === item ? "" : `<button class="next" data-cas="${esc(next.id)}">${casOf(issue, next)}<span><span class="tag">つぎのカセット</span><strong>${ph(headOf(next))}</strong></span></button>`}`;
 };
 const lcdLabel = (f) => `${state.view === "today" && f.item === leadOf(f.issue)?.item ? "今日の1本" : kindOf(f.issue, f.item)} · 約${minsOf(f.item)}分`;
 const rackHtml = (issue) => { let serial = ""; try { serial = state.view === "today" ? serialCas() : ""; } catch {}
-  return serial + allOf(issue).map((x) => `<button data-cas="${esc(x.id)}" aria-label="${esc(headOf(x))}">${casOf(issue, x)}</button>`).join(""); };
+  return serial + shownOf(issue).map((x) => `<button data-cas="${esc(x.id)}" aria-label="${esc(headOf(x))}">${casOf(issue, x)}</button>`).join(""); };
 function setRack(issue) { const k = $("#rack"); k.hidden = !issue; k.innerHTML = issue ? rackHtml(issue) : ""; document.body.classList.toggle("racked", !!issue); }
 function startMachine(issue, id) {
   const found = findItem(issue.date, id || "") || leadOf(issue);
@@ -434,7 +452,7 @@ function setCassette(found, tapped) {
   const k = $("#rack"); let on = null;
   k.querySelectorAll("[data-cas]").forEach((e) => { if (mark(e, e.dataset.cas === MC.id)) on = e; });
   if (on) k.scrollTo({ left: on === k.querySelector("[data-cas]") ? 0 : on.offsetLeft - k.clientWidth / 2 + 25, behavior: reduceMotion() ? "auto" : "smooth" });
-  watchLcd(found, tapped); markRead();
+  watchLcd(found, tapped); watchMihon($("#lcd")); markRead();
 }
 const mark = (e, on) => { e.classList.toggle("on", on); if (on) e.setAttribute("aria-current", "true"); else e.removeAttribute("aria-current"); return on; };
 // カセットを差しかえる。押した場所から飛んできて、上の口に入る
@@ -472,7 +490,7 @@ document.addEventListener("click", (e) => { const b = e.target.closest("[data-ca
 function wireDial() {
   const d = $("#dial"); let a0 = null, moved = false;
   const at = (e) => { const r = d.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
-  const step = (n) => { const l = allOf(MC.issue); insert(l[(l.findIndex((x) => x.id === MC.id) + n + l.length) % l.length].id, d); };
+  const step = (n) => { const l = shownOf(MC.issue); insert(l[(l.findIndex((x) => x.id === MC.id) + n + l.length) % l.length].id, d); };
   d.onpointerdown = (e) => { a0 = at(e); moved = false; d.setPointerCapture(e.pointerId); };
   d.onpointermove = (e) => { if (a0 === null) return; const k = (at(e) - a0 + 540) % 360 - 180; if (Math.abs(k) >= 30) { a0 = null; moved = true; step(Math.sign(k)); } };
   d.onpointerup = d.onpointercancel = () => { a0 = null; };
@@ -491,6 +509,8 @@ darkMode.addEventListener?.("change", (e) => { if (!store.get("air.look")) { ROO
 function todayView(issue) {
   if (!leadOf(issue)) return issueView(issue);
   let h = machineHtml() + `<div id="serial-box">${safeCard()}</div>` + listHtml(issue, "きょうのカセット");
+  const tried = DATA.issues.flatMap((i) => (i.tries || []).map((x) => ({ i, x }))).find(({ i }) => i.date < issue.date && Date.parse(issue.date) - Date.parse(i.date) < 7 * 864e5); // 週に1本なので、出た日のあとも次が出るまで今日の画面に置く
+  if (tried && !issue.tries?.length) h += secHtml("今週のお試し") + `<div class="rows">${rowHtml(tried.i, tried.x, { tag: `${mdW(tried.i.date)} · 約${minsOf(tried.x)}分` })}</div>`;
   const shelf = shelfItems(issue);
   if (shelf.length) h += secHtml("読み残しから") + `<div class="rows">${shelf.map((o) => rowHtml(o.i, o.x, { tag: `${mdW(o.i.date)} · 約${minsOf(o.x)}分` })).join("")}</div>`;
   h += issueTail(issue);
@@ -535,7 +555,7 @@ function issueRow(i) {
 }
 window.navigate = navigate;
 function readCount(i) {
-  const all = [...i.deep, ...i.log, ...(i.videos || [])];
+  const all = allOf(i);
   const n = all.filter((x) => readOf(i.date, x.id).e).length;
   return n ? ` · 読んだ ${n}/${all.length}` : "";
 }
@@ -550,7 +570,7 @@ function searchAll(q) {
   const needle = q.toLowerCase();
   const hit = (...fields) => fields.some((f) => plain(f).toLowerCase().includes(needle));
   const out = [];
-  for (const issue of DATA.issues) for (const x of [...issue.deep, ...issue.log, ...(issue.videos || [])])
+  for (const issue of DATA.issues) for (const x of allOf(issue))
     if (hit(x.title, x.titleJa, x.head, x.dek, x.summary, x.note, x.why, x.apply, x.genre, x.source, x.channel)) out.push({ issue, x });
   return out;
 }
@@ -607,6 +627,8 @@ function reviewView() {
   if (weeklies.length) h += weeklies.map(weeklyTile).join("");
   else if (mode === "week" && idx === 0) h += `<p class="note">週の読み物は日曜の朝に届きます。</p>`;
   if (idx === 0) try { h += serialShelf(); } catch {}
+  const tried = DATA.issues.flatMap((i) => (i.tries || []).map((x) => ({ i, x })));
+  if (idx === 0 && tried.length) h += secHtml("お試しした道具", `${tried.length}つ`) + `<div class="rows">${tried.map(({ i, x }) => rowHtml(i, x, { tag: `${mdW(i.date)} · ${esc(x.kekka || "")}` })).join("")}</div>`;
   h += secHtml(`${esc(periodLabel(cur))}の号`, `${issues.length}号 · 記事${items.length}本 · 映像${vids.length}本`) + `<div class="rows">${issues.map(issueRow).join("")}</div>`;
   const tally = (title, o) => secHtml(title) + `<div class="rows"><ul class="tally">${Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<li>${esc(k)}<span>${n}本</span></li>`).join("")}</ul></div>`;
   return h + tally("ジャンルの内訳", genres) + tally("出どころの内訳", sources);
@@ -641,7 +663,7 @@ function articleBody(found) {
     : `<span class="lb">読みどころ</span><div class="prose">${rich(item.why, on)}</div>`;
   if (item.apply) body += `<span class="lb">うちでやるなら</span><div class="apply">${inlineMarks(item.apply, on)}</div>`;
   if (type === "video" && item.basis) body += `<div class="basis">${esc(item.basis)}</div>`;
-  body += `<a class="src-link" href="${esc(item.url)}" target="_blank" rel="noopener" onclick="trackSrc('${esc(issue.date)}','${esc(item.id)}')">${esc(item.source || item.channel || "")}の${type === "video" ? "動画を観る" : "元記事を読む"}</a>${item.titleJa && item.title ? `<p class="orig">${esc(item.title)}</p>` : ""}<i class="end-mark"></i>`;
+  body += `<a class="src-link" href="${esc(item.url)}" target="_blank" rel="noopener" onclick="trackSrc('${esc(issue.date)}','${esc(item.id)}')">${esc(item.source || item.channel || "")}${type === "try" ? "で道具を見る" : `の${type === "video" ? "動画を観る" : "元記事を読む"}`}</a>${item.titleJa && item.title ? `<p class="orig">${esc(item.title)}</p>` : ""}<i class="end-mark"></i>`;
   body += commentBox(issue.date, item.id, "この記事へのひとこと");
   return body;
 }
