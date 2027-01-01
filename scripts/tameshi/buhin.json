@@ -1,0 +1,4 @@
+[
+ {"url": "https://github.com/takram-design-engineering/three-geospatial", "npm": "@takram/three-clouds", "nani": "three.js に、光の当たる立体の雲と空を足す部品"},
+ {"url": "https://github.com/FarazzShaikh/THREE-CustomShaderMaterial", "npm": "three-custom-shader-material/vanilla", "nani": "three.js の材質に手を加えて、布や毛並みや波のような表面を作る部品"}
+]
